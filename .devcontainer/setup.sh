@@ -15,8 +15,9 @@ python -m pip install --upgrade pip
 python -m pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
 
 echo "==> Chromium for Playwright"
-sudo "$(command -v python)" -m playwright install-deps chromium
-python -m playwright install chromium
+# Run as the normal user: packages live in the user's site-packages, which root's Python
+# does not see. --with-deps calls sudo itself for the apt step.
+python -m playwright install --with-deps chromium
 
 echo "==> Embedding model and AI-image classifier"
 python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('paraphrase-multilingual-MiniLM-L12-v2')"
