@@ -1,0 +1,139 @@
+# Requirements — OSINT Disinformation & Media Provenance Multi-Agent System
+
+This is the requirements specification. The pip dependency file is `requirements.txt`.
+Requirement IDs are stable; tests and design notes refer to them.
+
+Keywords: **MUST** is mandatory, **SHOULD** is expected unless there is a documented reason.
+
+## 1. Functional requirements
+
+### 1.1 Input and ingestion
+
+| ID     | Requirement |
+|--------|-------------|
+| FR-1.1 | The system MUST accept an image as a local file upload together with a claim text. |
+| FR-1.2 | The system MUST accept the URL of a post or article and an optional claim. |
+| FR-1.3 | For URLs, the system MUST read OpenGraph metadata (`og:image`, `og:title`, `og:description`, `article:published_time`) with `requests` + BeautifulSoup. |
+| FR-1.4 | When the plain HTTP fetch is blocked or the page is dynamic, the system MUST fall back to `yt-dlp` metadata extraction and then to a headless Playwright browser. |
+| FR-1.5 | When several image candidates exist, the system MUST download them (bounded count and size) and keep the one with the highest pixel resolution. |
+| FR-1.6 | When no claim is supplied for a URL, the system MUST derive it from the page title and description, and fail with a clear message if neither exists. |
+| FR-1.7 | Each investigation MUST have its own workspace `temp_workspace/{case_id}/`. |
+| FR-1.8 | The original image bytes MUST be preserved untouched for forensic analysis. |
+
+### 1.2 Input sanitization (security)
+
+| ID     | Requirement |
+|--------|-------------|
+| FR-2.1 | The image header MUST be validated with Pillow `Image.verify()` before any other processing; files that fail are rejected. |
+| FR-2.2 | EXIF MUST be extracted *before* stripping: the image is reopened after verification and all EXIF tags, including the GPS IFD and timestamps, are decoded into a JSON-safe `raw_exif` dictionary. |
+| FR-2.3 | A clean working copy MUST be written that contains only RGB pixel data: no EXIF, no ICC/XMP, no text chunks, no trailing bytes or embedded payloads. |
+| FR-2.4 | All stages except forensics MUST use the clean copy. |
+| FR-2.5 | Oversized inputs (bytes or pixel count) MUST be rejected to prevent decompression bombs. |
+| FR-2.6 | Untrusted text (claim, EXIF strings, image text chunks, scraped page text, search snippets) MUST be screened by the security guard and passed to LLMs only inside delimited evidence blocks. Detected injection attempts MUST be recorded as evidence. |
+
+### 1.3 Multilingual support
+
+| ID     | Requirement |
+|--------|-------------|
+| FR-3.1 | The system MUST support claims in Arabic (`ar`) and English (`en`). |
+| FR-3.2 | Language MUST be detected automatically: `ar` when Arabic Unicode characters (U+0600–U+06FF) exceed 30% of alphabetic characters, otherwise `en`. |
+| FR-3.3 | OSINT search MUST run in both languages regardless of the claim language. |
+| FR-3.4 | The claim embedding MUST use a multilingual model (`paraphrase-multilingual-MiniLM-L12-v2`) so Arabic and English paraphrases of one claim are close. |
+| FR-3.5 | The judge's detailed report and all end-user UI text MUST be Modern Standard Arabic, right-to-left. |
+
+### 1.4 Analysis and verdict
+
+| ID     | Requirement |
+|--------|-------------|
+| FR-4.0 | A situation analysis MUST run before any technical check. It MUST classify the post and the image's role, state whether the claim depends on the photo being recent, list the questions that decide the case, and select the relevant checks. Routing MUST rest on fixed rules applied to that analysis, and a failed analysis MUST fall back to running every check. |
+| FR-4.1 | The evidence agents selected by the situation analysis MUST run in parallel in one LangGraph superstep. A deliberately skipped agent MUST be reported as "skipped" (not relevant), never as missing evidence. |
+| FR-4.2 | The courtroom MUST run sequentially: prosecutor, devil's advocate, judge. |
+| FR-4.3 | The devil's advocate and the situation analysis MUST each be removable through a graph factory flag for the ablation study. |
+| FR-4.4 | `final_verdict.category` MUST be exactly one of `Authentic`, `Out-of-Context`, `Digitally Manipulated`, `AI-Generated`, `Inconclusive`. |
+| FR-4.5 | A failed agent MUST be treated as missing evidence, pushing toward `Inconclusive`. |
+| FR-4.6 | Weak evidence (missing EXIF, uniform ELA from recompression, mid-range classifier score) MUST be labeled weak, with stated confidence and limitations. |
+| FR-4.7 | `is_recycled=True` MUST only be set for a pHash-confirmed match that predates the claimed event, and only when the claim is time-sensitive; no confirmed match means "unknown". An earlier copy published for a different person or story MUST be reported separately as strong evidence. |
+
+### 1.5 Caching and Demo Safe-Mode
+
+| ID     | Requirement |
+|--------|-------------|
+| FR-5.1 | Completed investigations MUST be stored in a persistent ChromaDB collection under `chroma_storage/`. |
+| FR-5.2 | A cache hit MUST return the stored investigation with `cache_hit=True` and without any LLM or network call (target < 0.2 s). |
+| FR-5.3 | Matching MUST use two signals: image pHash Hamming distance ≤ 4 and claim-embedding cosine similarity ≥ 0.90. The default rule requires **both** (`CACHE_MATCH_MODE=and`); `or` is available as a configuration switch. |
+| FR-5.4 | `seed_demo_cases()` MUST pre-populate two complete Arabic cases: an out-of-context refinery fire (2018 image presented as breaking news during heavy rain) and an AI-generated flood image with anatomical and reflection anomalies. |
+| FR-5.5 | Seeded demo cases MUST be flagged `is_demo_fixture=True`, and their Arabic report MUST state that they are illustrative. They SHOULD be replaced by stored real pipeline runs once Phase 5 is complete. |
+| FR-5.6 | The UI MUST show a visible "served from cache" badge on any cached result. |
+| FR-5.7 | Benchmark runs MUST bypass the cache. |
+
+### 1.6 Reporting
+
+| ID     | Requirement |
+|--------|-------------|
+| FR-6.1 | The UI MUST export an Arabic RTL PDF report with an embedded Arabic font shipped in the repository. |
+| FR-6.2 | Forensic scores MUST be presented as probabilities. |
+
+## 2. Non-functional requirements
+
+### 2.1 Zero-cost hybrid LLM routing
+
+| ID      | Requirement |
+|---------|-------------|
+| NFR-1.1 | Only free tiers MAY be used: Google Gemini for text and vision, OpenRouter free models as the second cloud tier, local Ollama as the last fallback. No paid API. |
+| NFR-1.2 | Every LLM call in the project MUST go through `LLMRouter.invoke_with_fallback`. No agent instantiates a provider client directly. |
+| NFR-1.3 | Any cloud error (API error, quota or rate limit, timeout, empty response) MUST be logged as a warning and the request MUST be re-sent to the next backend automatically (Gemini → OpenRouter → Ollama), with the image base64-encoded when present. |
+| NFR-1.4 | When a cloud key is missing or `FORCE_LOCAL_MODE=true`, the router MUST go directly to Ollama. |
+| NFR-1.5 | Text fallback order: `qwen2.5:14b`, then `llama3.1:8b`. Vision fallback: `llama3.2-vision`. |
+| NFR-1.6 | Model IDs MUST be constants in `config.py`, overridable from `.env`. Retired models are reported to the owner, not swapped silently. |
+| NFR-1.7 | Default temperature is 0.1; benchmark runs use the lowest temperature each provider allows. |
+
+Model status checked on 2026-12-06:
+
+| Role             | Configured ID            | Note |
+|------------------|--------------------------|------|
+| Cloud text       | `gemini-3.5-flash-lite`  | Chosen by the owner on 2026-12-06 after Groq returned HTTP 403 for every key from the owner's network. About 2 s per call; `gemini-3.5-flash` is stronger but took ~17 s for a one-word answer. |
+| Cloud vision     | `gemini-3.5-flash-lite`  | Google's replacement for `gemini-2.5-flash`. Gemini 3.x removed some sampling parameters, so temperature is not sent to Gemini unless `GEMINI_TEMPERATURE` is set. |
+| Second cloud tier | OpenRouter free models: `google/gemma-4-31b-it:free`, `nvidia/nemotron-3-ultra-550b-a55b:free` (text), `nvidia/nemotron-3.5-super-vl:free` (vision) | Free tier: 50 requests per day on this key. Free models are often rate-limited upstream (HTTP 429), so several are listed. |
+| Local text       | `qwen2.5:14b`, `llama3.1:8b` | Ollama. |
+| Local vision     | `llama3.2-vision`        | Ollama. |
+
+### 2.2 Offline resilience
+
+| ID      | Requirement |
+|---------|-------------|
+| NFR-2.1 | With no network, the system MUST still answer demo cases from the cache and run LLM calls on Ollama. |
+| NFR-2.2 | No agent may crash the graph; failures become `status="failed"` reports. |
+| NFR-2.3 | DuckDuckGo, Wayback and Open-Meteo calls MUST use polite delays and retry with backoff; raw responses SHOULD be cached on disk during development. |
+| NFR-2.4 | `pytest` MUST pass with no network and no API keys (LLM, HTTP and ViT are mocked). |
+
+### 2.3 Security and privacy
+
+| ID      | Requirement |
+|---------|-------------|
+| NFR-3.1 | Secrets live only in `.env` (never committed). `.env.example` contains placeholders only. |
+| NFR-3.2 | No API key appears in code, logs or the cache. |
+| NFR-3.3 | Downloaded content is bounded in size and only fetched over `http`/`https`. |
+
+### 2.4 Performance
+
+| ID      | Requirement |
+|---------|-------------|
+| NFR-4.1 | Cache hit < 0.2 s after models are loaded. |
+| NFR-4.2 | Stage 1 agents run concurrently. |
+
+### 2.5 Portability and code quality
+
+| ID      | Requirement |
+|---------|-------------|
+| NFR-5.1 | Pure Python. Code is written to be syntax-compatible with Python 3.10, but the pinned dependency versions require **Python 3.11+** for installation. |
+| NFR-5.2 | `pathlib.Path` for all paths; works on Windows, macOS and Linux. |
+| NFR-5.3 | Type hints everywhere; Pydantic models for agent outputs; `logging` instead of `print`. |
+| NFR-5.4 | Playwright requires a one-time `playwright install chromium`. WeasyPrint (Phase 7) requires Pango/GTK system libraries, documented in the README. |
+
+### 2.6 Evaluation integrity
+
+| ID      | Requirement |
+|---------|-------------|
+| NFR-6.1 | Benchmark numbers are reported as produced; no hardcoding, adjusting or cherry-picking, and no prompt tuning against benchmark cases. |
+| NFR-6.2 | Seeds fixed; per-case raw outputs saved next to figures. |
+| NFR-6.3 | Sample size printed with every result; no significance claims. |

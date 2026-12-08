@@ -1,0 +1,247 @@
+"""Situation analysis: understand the post before running any technical check.
+
+The same evidence means different things in different posts. An old photo is expected in a
+missing-person appeal or an obituary, but it is a red flag when the post says "breaking
+news, happening now". This agent reads the claim and the image once, decides what kind of
+post it is, what the image is claimed to show, which checks are relevant and how each
+check's result should be read, and records the real questions the case must answer.
+
+The model proposes; fixed rules in Python decide which checks run, so routing never rests
+on the model alone. If the model is unavailable, a conservative default runs every check,
+which is the pipeline's previous behaviour.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Literal, Optional
+
+from pydantic import BaseModel, Field
+
+from agents import UNTRUSTED_NOTICE, compact_json, invoke_structured, wrap_untrusted
+from core.state import InvestigationState
+
+logger = logging.getLogger(__name__)
+
+AGENTS: tuple[str, ...] = ("forensics", "osint", "geochrono")
+
+ClaimType = Literal[
+    "breaking_news",
+    "past_event_report",
+    "missing_person_appeal",
+    "wanted_or_crime_report",
+    "memorial_or_obituary",
+    "fundraising_appeal",
+    "historical_or_archival",
+    "illustrative_or_symbolic",
+    "satire_or_opinion",
+    "advertisement",
+    "other",
+]
+ImageRole = Literal["documentary", "identification", "illustrative", "unclear"]
+
+CLAIM_TYPE_AR: Dict[str, str] = {
+    "breaking_news": "خبر عاجل عن حدث جارٍ",
+    "past_event_report": "تقرير عن حدث سابق",
+    "missing_person_appeal": "نداء عن شخص مفقود",
+    "wanted_or_crime_report": "بلاغ جنائي أو إعلان عن مطلوب",
+    "memorial_or_obituary": "نعي أو تأبين",
+    "fundraising_appeal": "نداء تبرع أو إغاثة",
+    "historical_or_archival": "صورة تاريخية أو أرشيفية",
+    "illustrative_or_symbolic": "صورة توضيحية أو رمزية",
+    "satire_or_opinion": "سخرية أو رأي",
+    "advertisement": "إعلان",
+    "other": "غير مصنّف",
+}
+IMAGE_ROLE_AR: Dict[str, str] = {
+    "documentary": "توثيقية: تُقدَّم دليلاً على ما حدث في زمان ومكان محددين",
+    "identification": "تعريفية: تعرّف بشخص أو شيء، وعمر الصورة لا يهم",
+    "illustrative": "توضيحية: لا تُقدَّم كتوثيق للحدث نفسه",
+    "unclear": "غير واضح",
+}
+AGENT_NAME_AR: Dict[str, str] = {
+    "forensics": "التحليل الجنائي للصورة",
+    "osint": "التتبع في المصادر المفتوحة",
+    "geochrono": "الاتساق الجغرافي والزمني (الطقس والشمس)",
+}
+# Post types where wrongly calling a genuine post fake does real harm.
+HIGH_HARM_TYPES = frozenset({"missing_person_appeal", "memorial_or_obituary", "fundraising_appeal", "wanted_or_crime_report"})
+
+
+class CheckDecision(BaseModel):
+    run: bool = True
+    reason_ar: str = Field(default="", description="Why this check is or is not relevant here, in Arabic")
+    interpretation_ar: str = Field(default="", description="How this check's result should be read for this post, in Arabic")
+
+
+class CaseContext(BaseModel):
+    claim_type: ClaimType
+    image_role: ImageRole
+    image_subject_ar: str = Field(description="What the image shows, one neutral Arabic sentence")
+    time_sensitive: bool = Field(description="True only if the claim is true only when the photo is recent")
+    asserted_date: Optional[str] = Field(default=None, description="YYYY-MM-DD the claim says the pictured scene happened, or null")
+    asserted_place: Optional[str] = Field(default=None, description="Place the claim says the pictured scene happened, or null")
+    key_questions_ar: List[str] = Field(min_length=1, max_length=5)
+    expectations_ar: List[str] = Field(default_factory=list, max_length=6)
+    false_positive_harm: Literal["low", "high"]
+    forensics: CheckDecision
+    osint: CheckDecision
+    geochrono: CheckDecision
+    summary_ar: str = Field(description="Two or three Arabic sentences: what the post is and what must be verified")
+
+
+def _reference_date(state: InvestigationState) -> date:
+    published = str((state.get("source_metadata") or {}).get("published_time") or "")
+    try:
+        return datetime.fromisoformat(published.replace("Z", "+00:00")).date()
+    except ValueError:
+        return datetime.now(timezone.utc).date()
+
+
+def _prompt(state: InvestigationState, reference: date) -> str:
+    metadata = state.get("source_metadata") or {}
+    page = {k: metadata.get(k) for k in ("title", "description", "site_name", "published_time") if metadata.get(k)}
+    page_block = wrap_untrusted("page_metadata", compact_json(page, 1500)) if page else "No page metadata (uploaded file)."
+    return (
+        "ROLE: Senior verification editor. Before any technical test is run, analyse the SITUATION: "
+        "what kind of post this is, what the attached image is claimed to show, and therefore which "
+        "checks are relevant and how their results must be read.\n"
+        f"{UNTRUSTED_NOTICE}\n\n"
+        f"{wrap_untrusted('claim', state.get('claim_text', ''), 2000)}\n{page_block}\n\n"
+        "Look at the attached image and decide:\n"
+        "- claim_type: the kind of post.\n"
+        "- image_role: 'documentary' if the image is presented as showing the event itself at the claimed "
+        "time and place (news footage, disaster scene); 'identification' if it only shows who or what the "
+        "post is about (portrait of a missing, wanted or deceased person, product photo), where an old "
+        "photo is normal; 'illustrative' if symbolic or stock; otherwise 'unclear'.\n"
+        "- time_sensitive: true ONLY if the claim is false when the photo is older than the claimed event "
+        "(e.g. 'this is the fire happening now'). A missing-person appeal with an old portrait is NOT "
+        "time-sensitive.\n"
+        f"- asserted_date (YYYY-MM-DD; reference date for 'today/now' is {reference.isoformat()}, "
+        "'yesterday/last night' is the day before) and asserted_place, only if the claim states them.\n"
+        "- key_questions_ar: the 1-5 questions that actually decide whether this post misleads. For a "
+        "missing-person appeal, e.g. whether the same photo was published before for a different person "
+        "or story, not whether the photo is old.\n"
+        "- expectations_ar: what is normal for this kind of post and must not count as suspicious "
+        "(old photo, low resolution, screenshot, missing EXIF).\n"
+        "- false_positive_harm: 'high' if wrongly calling a genuine post fake would hurt people "
+        "(appeals, obituaries, crime reports).\n"
+        "- For each check (forensics = pixel tampering and AI-generation tests; osint = finding earlier "
+        "publications of the same image; geochrono = comparing visible weather and shadows with the weather "
+        "archive for the claimed place and date): whether to run it, why, and how its result must be read "
+        "for THIS post.\n"
+        "- image_subject_ar and summary_ar in Modern Standard Arabic; all *_ar fields in Arabic."
+    )
+
+
+def _default_context(reason: str) -> Dict[str, Any]:
+    note = "تعذّر تحليل الموقف آلياً، فشُغّلت كل الفحوص وتُقرأ نتائجها بالطريقة المعتادة."
+    return {
+        "status": "default",
+        "reason": reason,
+        "claim_type": "other",
+        "claim_type_ar": CLAIM_TYPE_AR["other"],
+        "image_role": "unclear",
+        "image_role_ar": IMAGE_ROLE_AR["unclear"],
+        "image_subject_ar": "",
+        "time_sensitive": True,
+        "asserted_date": None,
+        "asserted_place": None,
+        "key_questions_ar": ["هل الصورة أصلية وغير معدلة؟", "هل تعود الصورة فعلاً إلى الحدث والزمان المذكورين في الادعاء؟"],
+        "expectations_ar": [],
+        "false_positive_harm": "low",
+        "checks": {name: {"run": True, "reason_ar": note, "interpretation_ar": ""} for name in AGENTS},
+        "checks_run": list(AGENTS),
+        "summary_ar": note,
+    }
+
+
+def apply_routing_rules(ctx: CaseContext) -> Dict[str, Any]:
+    """Turn the model's proposal into the routing decision, with fixed rules on top."""
+    result = ctx.model_dump()
+    checks = {name: dict(result.pop(name)) for name in AGENTS}
+    notes: List[str] = []
+
+    if ctx.image_role in {"identification", "illustrative"} and ctx.time_sensitive:
+        result["time_sensitive"] = False
+        notes.append("rule: identification/illustrative image -> not time-sensitive")
+    if ctx.claim_type == "missing_person_appeal":
+        result["false_positive_harm"] = "high"
+    elif ctx.claim_type in HIGH_HARM_TYPES and ctx.false_positive_harm == "low":
+        result["false_positive_harm"] = "high"
+
+    # Pixel forensics and the search for earlier copies apply to every kind of post: any image
+    # can be AI-generated, and any image can have been published before for another story.
+    for name in ("forensics", "osint"):
+        if not checks[name]["run"]:
+            notes.append(f"rule: {name} always runs")
+        checks[name]["run"] = True
+
+    geo = checks["geochrono"]
+    if ctx.image_role in {"identification", "illustrative"}:
+        geo["run"] = False
+        geo["reason_ar"] = (
+            "الصورة تعريفية أو توضيحية ولا تُقدَّم كتوثيق للمشهد في يوم الحدث، فمقارنة طقسها بطقس ذلك اليوم لا معنى لها."
+        )
+    elif not ctx.asserted_date and not ctx.asserted_place:
+        geo["run"] = False
+        geo["reason_ar"] = "الادعاء لا يحدد مكاناً ولا تاريخاً للمشهد، فلا يوجد ما يُقارن به سجل الطقس."
+
+    result.update(
+        {
+            "status": "completed",
+            "claim_type_ar": CLAIM_TYPE_AR.get(ctx.claim_type, ctx.claim_type),
+            "image_role_ar": IMAGE_ROLE_AR.get(ctx.image_role, ctx.image_role),
+            "checks": checks,
+            "checks_run": [name for name in AGENTS if checks[name]["run"]],
+            "rule_notes": notes,
+        }
+    )
+    return result
+
+
+def skipped_report(agent: str, reason_ar: str) -> Dict[str, Any]:
+    """Report for a check the situation analysis judged irrelevant (not missing evidence)."""
+    return {
+        "status": "skipped",
+        "agent": agent,
+        "reason_ar": reason_ar,
+        "summary": f"لم يُشغَّل فحص {AGENT_NAME_AR[agent]} لأنه غير ذي صلة بهذا المنشور: {reason_ar}",
+        "confidence": None,
+    }
+
+
+def context_agent(state: InvestigationState) -> Dict[str, Any]:
+    """LangGraph node: situation analysis that routes and frames every later step."""
+    reference = _reference_date(state)
+    prompt = _prompt(state, reference)
+    image_path = Path(state["image_path"])
+    errors: List[str] = []
+    case_context: Dict[str, Any]
+    try:
+        try:
+            proposal = invoke_structured(prompt, CaseContext, image_path=image_path)
+        except Exception as vision_error:
+            # The text model can still classify the post from its wording alone.
+            errors.append(f"context: vision call failed, retried text-only: {type(vision_error).__name__}")
+            proposal = invoke_structured(prompt + "\n(The image could not be shown; judge from the text.)", CaseContext)
+        case_context = apply_routing_rules(proposal)
+    except Exception as exc:
+        logger.warning("Situation analysis failed, running every check: %s", exc)
+        errors.append(f"context: {type(exc).__name__}: {str(exc)[:200]}")
+        case_context = _default_context(f"{type(exc).__name__}: {str(exc)[:200]}")
+
+    updates: Dict[str, Any] = {"case_context": case_context}
+    for name in AGENTS:
+        if name not in case_context["checks_run"]:
+            updates[f"{name}_report"] = skipped_report(name, case_context["checks"][name]["reason_ar"])
+    updates["evidence_log"] = [
+        f"context: type={case_context['claim_type']} role={case_context['image_role']} "
+        f"time_sensitive={case_context['time_sensitive']} harm={case_context['false_positive_harm']} "
+        f"checks={','.join(case_context['checks_run'])} ({case_context['status']})"
+    ]
+    if errors:
+        updates["errors"] = errors
+    return updates

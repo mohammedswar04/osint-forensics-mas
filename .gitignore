@@ -1,0 +1,22 @@
+# Secrets: API keys live only in .env (see .env.example). Never commit it.
+.env
+.env.*
+!.env.example
+
+# Local Python environment and bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Runtime data written by the app
+chroma_storage/
+temp_workspace/
+temp/
+
+# Local editor and agent settings
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
