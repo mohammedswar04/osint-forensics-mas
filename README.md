@@ -24,6 +24,26 @@ A multi-agent system (graduation thesis) that verifies the provenance of a news 
 - **وضع العرض الآمن:** متاح لأي زائر، ويعرض حالتين جاهزتين دون استهلاك أي مفتاح.
 - **التحليل الحي** (رفع صورة أو رابط منشور): يتطلب رمز وصول، لأن مفاتيح النماذج المجانية محدودة الحصة.
 
+## التشغيل على GitHub Codespaces مجاناً · Run on GitHub Codespaces
+الحساب الشخصي على GitHub يعطي شهرياً 120 ساعة نواة مجانية، أي نحو 60 ساعة تشغيل بالجهاز ثنائي النواة المستخدم هنا. لا يُحتسب الوقت إلا أثناء عمل الـ Codespace، فأوقفه حين لا تحتاجه.
+
+الإعداد في `.devcontainer/` يثبّت كل شيء عند الإنشاء (يستغرق 10–15 دقيقة أول مرة)، ثم يشغّل التطبيق تلقائياً على المنفذ 8501 في كل مرة يبدأ فيها الـ Codespace.
+
+**الأسرار:** تُضاف مرة واحدة من github.com/settings/codespaces ← Codespaces secrets، وتُتاح لهذا المستودع:
+`GEMINI_API_KEY` و`OPENROUTER_API_KEY` و`APP_ACCESS_CODE`.
+
+**الأوامر** (من طرفية عليها GitHub CLI):
+
+```bash
+gh codespace list                                         # اسم الـ Codespace وحالته
+gh codespace stop -c <name>                               # إيقاف (يوقف احتساب الوقت)
+gh codespace ssh -c <name> -- true                        # تشغيل: يوقظه ويُطلق التطبيق تلقائياً
+gh codespace ports visibility 8501:public -c <name>       # جعل رابط التطبيق عاماً
+gh codespace ports -c <name>                              # عرض رابط التطبيق
+```
+
+رابط التطبيق يكون بالشكل `https://<name>-8501.app.github.dev`، ولا يعمل إلا والـ Codespace قيد التشغيل. يتوقف الـ Codespace تلقائياً بعد فترة خمول، ويمكن تشغيله أو إيقافه أيضاً من github.com/codespaces.
+
 ## التشغيل محلياً · Run locally
 Python 3.11+.
 

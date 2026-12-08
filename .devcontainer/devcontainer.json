@@ -1,0 +1,33 @@
+{
+  "name": "OSINT Forensics MAS",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.11-bookworm",
+  "hostRequirements": {
+    "cpus": 2,
+    "memory": "8gb"
+  },
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postStartCommand": "bash .devcontainer/start.sh",
+  "forwardPorts": [8501],
+  "portsAttributes": {
+    "8501": {
+      "label": "OSINT Forensics app",
+      "onAutoForward": "silent"
+    }
+  },
+  "secrets": {
+    "GEMINI_API_KEY": {
+      "description": "Google AI Studio key: primary model for text and vision."
+    },
+    "OPENROUTER_API_KEY": {
+      "description": "OpenRouter key: cloud fallback with free models."
+    },
+    "APP_ACCESS_CODE": {
+      "description": "Code visitors must enter to run live analysis (protects the free API quota). Demo mode needs no code."
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-python.python"]
+    }
+  }
+}
