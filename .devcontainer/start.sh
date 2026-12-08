@@ -4,7 +4,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-pkill -f "streamlit run app.py" 2>/dev/null || true
+# Anchored, so it cannot match a shell whose command line merely mentions the app.
+pkill -f "^python -m streamlit run app\.py" 2>/dev/null || true
 
 # Codespaces secrets reach terminal sessions, but not lifecycle commands or `gh codespace ssh`.
 # Read only the three keys this app needs from the codespace's own env file (never echoed).
