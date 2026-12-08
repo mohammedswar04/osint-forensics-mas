@@ -1,5 +1,5 @@
-# Python 3.11+ is required: langchain-core, langchain-google-genai, Pillow 13 and yt-dlp
-# no longer support 3.10.
+# Python 3.12+ is required: numpy 2.5 needs 3.12, and langchain-core, langchain-google-genai,
+# Pillow 13 and yt-dlp need 3.11+. Tested on 3.13 (containers) and 3.14 (local).
 # Versions pinned from PyPI on 2026-11-16 (langchain-openai on 2026-12-06).
 #
 # After installing, download the Playwright browser once:

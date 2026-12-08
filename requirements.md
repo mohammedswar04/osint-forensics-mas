@@ -125,7 +125,7 @@ Model status checked on 2026-12-06:
 
 | ID      | Requirement |
 |---------|-------------|
-| NFR-5.1 | Pure Python. Code is written to be syntax-compatible with Python 3.10, but the pinned dependency versions require **Python 3.11+** for installation. |
+| NFR-5.1 | Pure Python. Code is written to be syntax-compatible with Python 3.10, but the pinned dependency versions require **Python 3.12+** for installation (numpy 2.5 needs 3.12). |
 | NFR-5.2 | `pathlib.Path` for all paths; works on Windows, macOS and Linux. |
 | NFR-5.3 | Type hints everywhere; Pydantic models for agent outputs; `logging` instead of `print`. |
 | NFR-5.4 | Playwright requires a one-time `playwright install chromium`. WeasyPrint (Phase 7) requires Pango/GTK system libraries, documented in the README. |

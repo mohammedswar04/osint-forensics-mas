@@ -1,6 +1,6 @@
 # Image for Hugging Face Spaces (Docker SDK). Spaces runs the container as uid 1000 and
 # routes traffic to app_port 7860 (declared in README.md).
-FROM python:3.11-slim
+FROM python:3.13-slim
 
 # Pango/HarfBuzz for WeasyPrint (real PDF export) and fonts for Arabic rendering.
 RUN apt-get update && apt-get install -y --no-install-recommends \

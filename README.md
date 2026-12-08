@@ -46,7 +46,7 @@ gh codespace ports -c <name>                              # عرض رابط ال
 رابط التطبيق يكون بالشكل `https://<name>-8501.app.github.dev`، ولا يعمل إلا والـ Codespace قيد التشغيل. يتوقف الـ Codespace تلقائياً بعد فترة خمول، ويمكن تشغيله أو إيقافه أيضاً من github.com/codespaces.
 
 ## التشغيل محلياً · Run locally
-Python 3.11+.
+Python 3.12+ (tested on 3.13 and 3.14).
 
 ```bash
 python -m venv .venv

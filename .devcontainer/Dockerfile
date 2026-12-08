@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/devcontainers/python:1-3.11-bookworm
+FROM mcr.microsoft.com/devcontainers/python:1-3.13-bookworm
 
 # The base image ships a Yarn apt source whose signing key has expired, which makes every
 # `apt-get update` fail (and with it the sshd feature and our setup). This project does not
