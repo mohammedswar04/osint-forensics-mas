@@ -4,6 +4,7 @@
 set -euo pipefail
 
 echo "==> System libraries for WeasyPrint (PDF export)"
+sudo rm -f /etc/apt/sources.list.d/yarn.list   # expired signing key breaks apt-get update
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
     libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0 libfontconfig1 fonts-dejavu-core
