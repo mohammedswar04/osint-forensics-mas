@@ -26,13 +26,25 @@ fi
 
 # The Codespaces port proxy changes the request origin; Streamlit's XSRF check would then
 # reject file uploads, so it is turned off here (the port is reached only through GitHub).
-nohup python -m streamlit run app.py \
+# setsid puts the app in its own session: Codespaces kills the process group of the
+# postStartCommand when it finishes, which took a plain background (nohup ... &) app with it.
+setsid nohup python -m streamlit run app.py \
     --server.port 8501 \
     --server.address 0.0.0.0 \
     --server.headless true \
     --server.enableXsrfProtection false \
     --theme.base dark \
     --browser.gatherUsageStats false \
-    > /tmp/streamlit.log 2>&1 &
+    > /tmp/streamlit.log 2>&1 < /dev/null &
 
-echo "App starting on port 8501 (log: /tmp/streamlit.log)"
+# Wait until the app answers, so a failed start shows up in the codespace creation log.
+for _ in $(seq 1 60); do
+    if curl -s -o /dev/null -f http://localhost:8501/_stcore/health; then
+        echo "App running on port 8501 (log: /tmp/streamlit.log)"
+        exit 0
+    fi
+    sleep 2
+done
+echo "App did not answer within 120 s; see /tmp/streamlit.log" >&2
+tail -20 /tmp/streamlit.log >&2
+exit 1
