@@ -32,7 +32,17 @@ A multi-agent system (graduation thesis) that verifies the provenance of a news 
 **الأسرار:** تُضاف مرة واحدة من github.com/settings/codespaces ← Codespaces secrets، وتُتاح لهذا المستودع:
 `GEMINI_API_KEY` و`OPENROUTER_API_KEY` و`APP_ACCESS_CODE`.
 
-**الأوامر** (من طرفية عليها GitHub CLI):
+**الطريقة الأسهل على ويندوز** (من مجلد المشروع في PowerShell):
+
+```powershell
+.\.devcontainer\codespace.ps1 start    # تشغيل + انتظار التطبيق + جعل الرابط عاماً
+.\.devcontainer\codespace.ps1 stop     # إيقاف (يوقف احتساب الوقت)
+.\.devcontainer\codespace.ps1 status   # الحالة وهل الرابط عام وهل التطبيق يستجيب
+```
+
+**تنبيه:** يعيد GitHub المنفذ إلى «خاص» عند كل إعادة تشغيل، فيتوقف الرابط العام حتى يُجعل عاماً من جديد. أمر `start` أعلاه يفعل ذلك تلقائياً. إذا شغّلت الـ Codespace من موقع GitHub، فشغّل بعده سطر `ports visibility` أدناه.
+
+**الأوامر المنفردة** (من طرفية عليها GitHub CLI):
 
 ```bash
 gh codespace list                                         # اسم الـ Codespace وحالته
