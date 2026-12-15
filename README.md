@@ -77,6 +77,7 @@ streamlit run app.py           # الواجهة القديمة (Streamlit) ما 
 | `OPENROUTER_API_KEY` | احتياطي سحابي بنماذج مجانية |
 | `OLLAMA_BASE_URL` | احتياطي محلي أخير (اختياري) |
 | `APP_ACCESS_CODE` | اختياري: إذا ضُبط، يُقفل التحليل الحي برمز (للنشر العام) |
+| `ADMIN_CODE` | اختياري: رمز لوحة الإدارة `/admin` (كل التحقيقات واختيار القضايا المحفوظة). دونه تفتح اللوحة من الجهاز نفسه فقط |
 
 ### تصدير PDF على ويندوز · PDF export on Windows
 يحتاج WeasyPrint مكتبات Pango/GTK من النظام. على ويندوز ثبّتها كما في [دليل WeasyPrint](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#windows). دون هذه المكتبات يُصدَّر التقرير بصيغة HTML مستقلة بدل PDF. على Linux، ومنه نسخة Hugging Face، يعمل PDF مباشرة.

@@ -58,13 +58,17 @@
 
     <div class="panel" data-panel="demo">
       <h2>{{ t("قضايا محفوظة", "Saved cases") }}</h2>
+      {% if saved_cases and saved_cases[0].fixture %}
       <p>{{ t("حالتان عربيتان توضيحيتان تُحمَّلان من الذاكرة المؤقتة دون إنترنت ودون أي نموذج لغوي.", "Two illustrative Arabic cases loaded from the cache, with no internet and no language model.") }}</p>
+      {% else %}
+      <p>{{ t("أخبار تحقق منها النظام فعلاً واختارها صاحب المشروع. تُفتح نتيجتها المحفوظة فوراً دون تحليل جديد.", "Posts the system has really checked, chosen by the project owner. Their saved result opens at once, without a new analysis.") }}</p>
+      {% endif %}
       <ul class="cases">
-        {% for case_id, label in demo_cases.items() %}
+        {% for case in saved_cases %}
         <li>
           <form method="post" action="{{ url_for('demo') }}">
-            <input type="hidden" name="case_id" value="{{ case_id }}">
-            <button class="case-btn" type="submit">{{ label | tr }}</button>
+            <input type="hidden" name="case_id" value="{{ case.id }}">
+            <button class="case-btn" type="submit"><span dir="auto">{{ case.title | tr }}</span>{% if case.verdict %} <small class="case-meta">{{ case.verdict | verdict_label | tr }}{% if case.date %} · <bdi dir="ltr">{{ case.date }}</bdi>{% endif %}</small>{% endif %}</button>
           </form>
         </li>
         {% endfor %}

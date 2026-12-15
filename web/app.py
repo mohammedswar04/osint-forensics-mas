@@ -24,6 +24,8 @@ from flask import Flask, abort, jsonify, make_response, redirect, render_templat
 from markupsafe import Markup, escape
 
 from config import get_settings
+from core.cache_manager import SAVED_PREFIX
+from core.state import VERDICT_DISPLAY_AR, Verdict
 from core.risk import AXES
 from exporter.pdf_generator import build_report_context, generate_pdf_report, is_pdf
 from web import i18n, jobs
@@ -31,6 +33,10 @@ from web import i18n, jobs
 logger = logging.getLogger(__name__)
 
 ACCESS_CODE = os.getenv("APP_ACCESS_CODE", "").strip()
+# The admin dashboard lists what users checked. With ADMIN_CODE set it asks for the code;
+# without it, it opens only to requests from this machine.
+ADMIN_CODE = os.getenv("ADMIN_CODE", "").strip()
+LOCAL_ADDRESSES = {"127.0.0.1", "::1", "localhost"}
 UPLOAD_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
 IMAGE_ROLES: Dict[str, str] = {
     "": "يحدده تحليل الموقف",
@@ -66,6 +72,19 @@ def live_access_granted() -> bool:
     return hmac.compare_digest(entered.encode("utf-8"), ACCESS_CODE.encode("utf-8"))
 
 
+def admin_granted() -> bool:
+    if ADMIN_CODE:
+        entered = str(session.get("admin_code") or "")
+        return hmac.compare_digest(entered.encode("utf-8"), ADMIN_CODE.encode("utf-8"))
+    return (request.remote_addr or "") in LOCAL_ADDRESSES
+
+
+def _same_origin() -> bool:
+    """State-changing admin requests must come from this site's own pages."""
+    origin = request.headers.get("Origin") or request.headers.get("Referer") or ""
+    return not origin or urlparse(origin).netloc == request.host
+
+
 @app.template_filter("safe_url")
 def safe_url(value: Any) -> str:
     """Only http(s) links are rendered as links."""
@@ -77,6 +96,15 @@ def safe_url(value: Any) -> str:
 def words(value: Any) -> Markup:
     """Wrap each word in a span so headlines can move word by word (Arabic letters stay joined)."""
     return Markup(" ".join(f'<span class="w"><span class="wi">{escape(w)}</span></span>' for w in str(value).split()))
+
+
+@app.template_filter("verdict_label")
+def verdict_label(code: Any) -> str:
+    """Arabic display name of a verdict code (translate with ``| tr`` for English)."""
+    try:
+        return VERDICT_DISPLAY_AR[Verdict(str(code))]
+    except ValueError:
+        return str(code or "—")
 
 
 @app.template_filter("tr")
@@ -91,6 +119,7 @@ def globals_for_templates() -> Dict[str, Any]:
     return {
         "access_required": bool(ACCESS_CODE),
         "access_ok": live_access_granted(),
+        "is_admin": admin_granted(),
         "lang": lang,
         "text_dir": "ltr" if lang == "en" else "rtl",
         "t": i18n.t,
@@ -128,7 +157,7 @@ def investigate() -> str:
         "investigate.html",
         page="investigate",
         tone=PAGE_TONES["investigate"],
-        demo_cases=jobs.DEMO_CASES,
+        saved_cases=jobs.saved_case_list(),
         roles=IMAGE_ROLES,
         error=request.args.get("error"),
         mode=request.args.get("mode", "url"),
@@ -178,8 +207,11 @@ def start_investigation() -> Any:
 
 @app.post("/demo")
 def demo() -> Any:
+    case_id = request.form.get("case_id", "")
     try:
-        job = jobs.load_demo_job(request.form.get("case_id", ""))
+        if case_id not in {row["id"] for row in jobs.saved_case_list()}:
+            raise KeyError(case_id)  # the public list only opens saved cases and fixtures
+        job = jobs.load_demo_job(case_id)
     except KeyError:
         return redirect(url_for("investigate", mode="demo", error="القضية المحفوظة غير موجودة."))
     return redirect(url_for("result", job_id=job.job_id))
@@ -215,7 +247,115 @@ def result(job_id: str) -> Any:
         return redirect(url_for("running", job_id=job_id))
     ctx = build_report_context(job.result)
     tone = VERDICT_TONES.get(ctx["verdict"]["category"], "unsure")
-    return render_template("result.html", page="result", tone=tone, ctx=ctx, job=job.public(), job_id=job_id)
+    record_id = str(job.result.get("case_id") or "")
+    saved = bool(job.result.get("is_saved_case"))
+    can_save = admin_granted() and not saved and _stored_run(record_id)
+    return render_template(
+        "result.html", page="result", tone=tone, ctx=ctx, job=job.public(), job_id=job_id,
+        record_id=record_id, can_save=can_save, is_saved_case=saved,
+        default_title=_default_title(job.result), notice=request.args.get("notice"),
+    )
+
+
+def _stored_run(record_id: str) -> bool:
+    """True when ``record_id`` is a user run stored in ChromaDB (not a fixture or saved copy)."""
+    if not record_id or record_id.startswith(SAVED_PREFIX):
+        return False
+    try:
+        state = jobs.get_shared_cache_manager().load_record(record_id)
+    except Exception:
+        return False
+    return state is not None and not state.get("is_demo_fixture")
+
+
+def _default_title(state: Dict[str, Any]) -> str:
+    claim = " ".join(str(state.get("claim_text") or "").split())
+    return claim[:90] + ("…" if len(claim) > 90 else "")
+
+
+# Admin ------------------------------------------------------------------------------------
+
+
+@app.route("/admin", methods=["GET", "POST"])
+def admin() -> Any:
+    if request.method == "POST":  # the admin code form
+        session["admin_code"] = request.form.get("admin_code", "")
+        return redirect(url_for("admin"))
+    if not admin_granted():
+        if not ADMIN_CODE:
+            abort(403)
+        return render_template("admin.html", page="admin", tone="lime", locked=True, wrong="admin_code" in session)
+    manager = jobs.get_shared_cache_manager()
+    query = request.args.get("q", "")
+    cases = manager.list_cases(query=query)
+    saved = manager.list_saved_cases()
+    saved_from = {row["saved_from"] for row in saved}
+    everything = manager.list_cases()
+    counts: Dict[str, int] = {}
+    for row in everything:
+        counts[row["verdict"]] = counts.get(row["verdict"], 0) + 1
+    stats = {
+        "total": len(everything),
+        "text_only": sum(1 for r in everything if not r["image_check"]),
+        "with_image": sum(1 for r in everything if r["image_check"]),
+        "saved": len(saved),
+        "by_verdict": counts,
+    }
+    return render_template(
+        "admin.html", page="admin", tone="lime", locked=False, cases=cases, saved=saved,
+        saved_from=saved_from, stats=stats, query=query, notice=request.args.get("notice"),
+        verdict_tones=VERDICT_TONES,
+    )
+
+
+def _admin_or_403() -> None:
+    if not admin_granted() or not _same_origin():
+        abort(403)
+
+
+@app.get("/admin/case/<record_id>")
+def admin_open(record_id: str) -> Any:
+    _admin_or_403()
+    try:
+        job = jobs.load_demo_job(record_id)
+    except KeyError:
+        abort(404)
+    return redirect(url_for("result", job_id=job.job_id))
+
+
+@app.post("/admin/save/<record_id>")
+def admin_save(record_id: str) -> Any:
+    _admin_or_403()
+    manager = jobs.get_shared_cache_manager()
+    state = manager.load_record(record_id)
+    if state is None or record_id.startswith(SAVED_PREFIX) or state.get("is_demo_fixture"):
+        abort(404)
+    title = request.form.get("title", "").strip() or _default_title(dict(state))
+    manager.save_case(record_id, title)
+    back = request.form.get("back") or ""
+    if back.startswith("/case/"):
+        return redirect(back + "?notice=saved")
+    return redirect(url_for("admin", notice="saved"))
+
+
+@app.post("/admin/unsave/<saved_id>")
+def admin_unsave(saved_id: str) -> Any:
+    _admin_or_403()
+    try:
+        jobs.get_shared_cache_manager().delete_saved_case(saved_id)
+    except KeyError:
+        abort(404)
+    return redirect(url_for("admin", notice="unsaved"))
+
+
+@app.post("/admin/delete/<record_id>")
+def admin_delete(record_id: str) -> Any:
+    _admin_or_403()
+    try:
+        jobs.get_shared_cache_manager().delete_case(record_id)
+    except KeyError:
+        abort(404)
+    return redirect(url_for("admin", notice="deleted"))
 
 
 @app.get("/case/<job_id>/report")

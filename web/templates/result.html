@@ -6,6 +6,7 @@
   <div class="verdict-meta">
     {% if ctx.case.from_cache %}<span class="tag">{{ t("من الذاكرة المؤقتة", "From the cache") }}</span>{% endif %}
     {% if ctx.case.is_demo %}<span class="tag">{{ t("حالة توضيحية", "Illustrative case") }}</span>{% endif %}
+    {% if is_saved_case %}<span class="tag">{{ t("قضية محفوظة", "Saved case") }}</span>{% endif %}
     {% if not v.image_checked %}<span class="tag">{{ t("لم تُفحص الصورة", "Image not checked") }}</span>{% endif %}
     {% if v.changed_by_red_team %}<span class="tag">{{ t("غيّره الفريق الأحمر من", "Changed by the red team from") }} «{{ v.initial_guess_ar | tr }}»</span>{% endif %}
   </div>
@@ -207,6 +208,14 @@
     <a class="btn primary" href="{{ url_for('report', job_id=job_id) }}" data-no-transition>{{ t("تنزيل التقرير", "Download the report") }}</a>
     <a class="btn ghost" href="{{ url_for('investigate') }}" data-tone-next="signal">{{ t("تحقّق من خبر آخر", "Check another post") }}</a>
   </div>
+  {% if notice == "saved" %}<p class="note" role="status">{{ t("حُفظت القضية في القضايا المحفوظة.", "The case was added to saved cases.") }}</p>
+  {% elif can_save %}
+  <form class="save-case" method="post" action="{{ url_for('admin_save', record_id=record_id) }}">
+    <input type="hidden" name="back" value="{{ url_for('result', job_id=job_id) }}">
+    <label class="field"><span>{{ t("احفظ في القضايا المحفوظة بعنوان (للإدارة)", "Save to saved cases with a title (admin)") }}</span><input type="text" name="title" maxlength="160" dir="auto" value="{{ default_title }}"></label>
+    <button class="btn ghost" type="submit">{{ t("احفظ في القضايا المحفوظة", "Save to saved cases") }}</button>
+  </form>
+  {% endif %}
   {% if ctx.errors %}<details class="more"><summary>{{ t("ملاحظات تقنية", "Technical notes") }} ({{ ctx.errors | length }})</summary><ul class="plain" dir="ltr">{% for e in ctx.errors %}<li>{{ e }}</li>{% endfor %}</ul></details>{% endif %}
 </section>
 {% endblock %}

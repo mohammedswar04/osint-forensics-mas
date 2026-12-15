@@ -302,7 +302,7 @@ main > section { padding: clamp(3.5rem, 9vw, 8rem) var(--pad); }
 .panel[hidden] { display: none; }
 .field { display: grid; gap: 0.4rem; }
 .field > span { font-weight: 600; }
-.field input[type="url"], .field input[type="text"], .field input[type="date"], .field input[type="password"], .field textarea, .field select {
+.field input[type="url"], .field input[type="text"], .field input[type="search"], .field input[type="date"], .field input[type="password"], .field textarea, .field select {
   font: inherit; color: var(--ink); background: var(--panel);
   border: 2px solid var(--line); border-radius: 14px; padding: 0.85rem 1rem; width: 100%;
   transition: border-color 0.2s;
@@ -434,3 +434,34 @@ main > section { padding: clamp(3.5rem, 9vw, 8rem) var(--pad); }
   :root:not(.js-motion) *, :root:not(.js-motion) *::before, :root:not(.js-motion) *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
 .lang-note { margin-top: 1.5rem; }
+
+/* Admin dashboard and saved cases */
+.btn.small { padding: 0.35rem 0.8rem; font-size: var(--step--1); }
+.btn.danger { border-color: #d9534f; color: #d9534f; }
+.admin-stats, .admin-saved, .admin-runs { margin-block: 2.5rem; }
+.admin-stats .figures { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
+.admin-list { list-style: none; padding: 0; display: grid; gap: 0.7rem; }
+.admin-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; padding-block: 0.6rem; border-bottom: 1px solid var(--line); }
+.admin-list li form { margin-inline-start: auto; }
+.admin-search { display: flex; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin-block-end: 1rem; }
+.admin-search .field { flex: 1 1 18rem; margin: 0; }
+.admin-table td { vertical-align: top; }
+.admin-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: flex-start; min-width: 12rem; }
+.admin-save summary { list-style: none; cursor: pointer; }
+.admin-save summary::-webkit-details-marker { display: none; }
+.admin-save form { margin-top: 0.6rem; display: grid; gap: 0.5rem; min-width: 14rem; }
+.admin-lock { max-width: 26rem; margin-top: 2rem; }
+.save-case { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 1rem; margin-top: 1.5rem; }
+.save-case .field { flex: 1 1 20rem; margin: 0; }
+.case-meta { display: block; opacity: 0.75; font-size: var(--step--1); margin-top: 0.2rem; }
+.admin-table .tag { white-space: nowrap; }
+@media (max-width: 900px) {
+  .admin-table { min-width: 0; }
+  .admin-table thead { display: none; }
+  .admin-table, .admin-table tbody, .admin-table tr, .admin-table td { display: block; }
+  .admin-table tr { padding-block: 1rem; border-bottom: 1px solid var(--line); }
+  .admin-table td { border: 0; padding: 0.25rem 0; }
+  .admin-table td:nth-child(4)::before { content: attr(data-label) " "; opacity: 0.7; }
+  .admin-table td:nth-child(5)::before { content: attr(data-label) " "; opacity: 0.7; }
+  .admin-table td.admin-actions { display: flex; min-width: 0; padding-top: 0.6rem; }
+}

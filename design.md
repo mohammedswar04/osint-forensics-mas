@@ -24,7 +24,8 @@ core/media_bias.py        AllSides outlet bias by domain or name (core/data/alls
 core/risk.py              fixed weighted risk formula; compute_risk() returns the breakdown
 agents/claim_agent.py     statements vs Fact Check Tools API and news; Wikidata death dates
 agents/decision.py        red team, rule decision (matrix), report writer
-web/                      Flask UI: routes (app.py), background jobs (jobs.py), templates, static motion
+web/                      Flask UI: routes (app.py), background jobs (jobs.py), templates, static motion,
+                          i18n.py (Arabic/English), admin dashboard (/admin: all stored runs, curated saved cases)
 app.py                    Streamlit UI (fallback)
 exporter/                 Arabic RTL report (WeasyPrint PDF, HTML fallback), reverse-search links
 evaluation/               benchmark_runner.py, calibrate_forensics.py, dataset.json, EVIDENCE_RULES.md

@@ -142,17 +142,31 @@ def warm_up() -> None:
     get_shared_cache_manager().seed_demo_cases()
 
 
+def saved_case_list() -> List[Dict[str, Any]]:
+    """The public saved-cases list: the admin's saved cases, or the two fixtures while none."""
+    try:
+        saved = get_shared_cache_manager().list_saved_cases()
+    except Exception as exc:
+        logger.warning("Saved cases not readable: %s", exc)
+        saved = []
+    if saved:
+        return [
+            {"id": row["id"], "title": row["saved_title"] or row["claim"][:90], "verdict": row["verdict"],
+             "date": row["saved_at"][:10], "fixture": False}
+            for row in saved
+        ]
+    return [{"id": case_id, "title": label, "verdict": "", "date": "", "fixture": True} for case_id, label in DEMO_CASES.items()]
+
+
 def load_demo_job(case_id: str) -> Job:
-    """A finished job from a seeded case, read from ChromaDB or the in-code copy."""
+    """A finished job from a stored case (fixture, saved case or a user run), read by id."""
     manager = get_shared_cache_manager()
     state: Optional[Dict[str, Any]] = None
     try:
-        records = manager._collection.get(ids=[case_id], include=["metadatas"])  # noqa: SLF001
-        metadatas = records.get("metadatas") or []
-        if metadatas and metadatas[0]:
-            state = dict(ForensicCacheManager._deserialize(dict(metadatas[0])))  # noqa: SLF001
+        loaded = manager.load_record(case_id)
+        state = dict(loaded) if loaded is not None else None
     except Exception as exc:
-        logger.warning("Demo case %s not readable from ChromaDB: %s", case_id, exc)
+        logger.warning("Case %s not readable from ChromaDB: %s", case_id, exc)
     if state is None:
         state = next((dict(s) for s in build_demo_cases() if s["case_id"] == case_id), None)
     if state is None:

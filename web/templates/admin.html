@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}{{ t("لوحة الإدارة", "Admin dashboard") }}{% endblock %}
+{% block content %}
+{% if locked %}
+<section class="page-head">
+  <h1 class="giant split">{{ t("لوحة الإدارة", "Admin dashboard") | words }}</h1>
+  <form class="panel lock admin-lock" method="post" action="{{ url_for('admin') }}">
+    {% if wrong %}<p class="alert" role="alert">{{ t("الرمز غير صحيح.", "Wrong code.") }}</p>{% endif %}
+    <label class="field"><span>{{ t("رمز الإدارة", "Admin code") }}</span><input type="password" name="admin_code" autocomplete="off" required></label>
+    <button class="btn primary" type="submit">{{ t("دخول", "Enter") }}</button>
+  </form>
+</section>
+{% else %}
+<section class="page-head">
+  <h1 class="giant split">{{ t("لوحة الإدارة", "Admin dashboard") | words }}</h1>
+  <p class="lede">{{ t("كل الأخبار التي تحقق منها المستخدمون. اختر منها ما يظهر في «القضايا المحفوظة»؛ تُفتح هناك فوراً دون تحليل جديد.", "Every post users have checked. Choose which ones appear under “Saved cases”; they open there at once, without a new analysis.") }}</p>
+  {% if notice %}<p class="note admin-notice" role="status">{{ {"saved": t("حُفظت القضية في القضايا المحفوظة.", "The case was added to saved cases."), "unsaved": t("أُزيلت القضية من القضايا المحفوظة.", "The case was removed from saved cases."), "deleted": t("حُذف التحقيق.", "The run was deleted.")}.get(notice, "") }}</p>{% endif %}
+</section>
+
+<section class="admin-stats" aria-label="{{ t('أرقام', 'Figures') }}">
+  <div class="figures">
+    <div><b>{{ stats.total }}</b><span>{{ t("تحقيق محفوظ", "stored runs") }}</span></div>
+    <div><b>{{ stats.with_image }}</b><span>{{ t("مع فحص الصورة", "with the image check") }}</span></div>
+    <div><b>{{ stats.text_only }}</b><span>{{ t("النص فقط", "text only") }}</span></div>
+    <div><b>{{ stats.saved }}</b><span>{{ t("في القضايا المحفوظة", "in saved cases") }}</span></div>
+  </div>
+  {% if stats.by_verdict %}
+  <p class="tags">{% for verdict, n in stats.by_verdict | dictsort %}<span class="tag" data-verdict-tone="{{ verdict_tones.get(verdict, 'unsure') }}">{{ verdict | verdict_label | tr }}: {{ n }}</span>{% endfor %}</p>
+  {% endif %}
+</section>
+
+<section class="admin-saved" aria-label="{{ t('القضايا المحفوظة', 'Saved cases') }}">
+  <h2 class="sec-title">{{ t("القضايا المحفوظة", "Saved cases") }}</h2>
+  {% if saved %}
+  <ul class="admin-list">
+    {% for row in saved %}
+    <li>
+      <span class="tag" data-verdict-tone="{{ verdict_tones.get(row.verdict, 'unsure') }}">{{ row.verdict | verdict_label | tr }}</span>
+      <a href="{{ url_for('admin_open', record_id=row.id) }}" dir="auto">{{ row.saved_title or row.claim[:90] }}</a>
+      <small dir="ltr">{{ row.saved_at[:10] }}</small>
+      <form method="post" action="{{ url_for('admin_unsave', saved_id=row.id) }}"><button class="btn ghost small" type="submit">{{ t("أزل من المحفوظة", "Remove from saved") }}</button></form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="note">{{ t("لا توجد قضايا محفوظة بعد، فتظهر للزوار القضيتان التوضيحيتان القديمتان.", "No saved cases yet, so visitors see the two old illustrative cases.") }}</p>
+  {% endif %}
+</section>
+
+<section class="admin-runs" aria-label="{{ t('كل التحقيقات', 'All runs') }}">
+  <h2 class="sec-title">{{ t("كل التحقيقات", "All runs") }}</h2>
+  <form class="admin-search" method="get" action="{{ url_for('admin') }}" role="search">
+    <label class="field"><span>{{ t("ابحث في النص أو الرابط", "Search the text or the link") }}</span><input type="search" name="q" value="{{ query }}" dir="auto"></label>
+    <button class="btn ghost" type="submit">{{ t("بحث", "Search") }}</button>
+  </form>
+  {% if cases %}
+  <div class="table-wrap">
+    <table class="matrix admin-table">
+      <thead><tr>
+        <th scope="col">{{ t("التاريخ", "Date") }}</th>
+        <th scope="col">{{ t("الخبر", "Post") }}</th>
+        <th scope="col">{{ t("الحكم", "Verdict") }}</th>
+        <th scope="col">{{ t("الخطورة", "Risk") }}</th>
+        <th scope="col">{{ t("الصورة", "Image") }}</th>
+        <th scope="col">{{ t("الإجراءات", "Actions") }}</th>
+      </tr></thead>
+      <tbody>
+        {% for row in cases %}
+        <tr>
+          <td dir="ltr"><bdi>{{ row.created_at[:16] | replace("T", " ") }}</bdi>{% if not row.current_version %}<br><small>{{ t("إصدار قديم", "old version") }} {{ row.pipeline_version }}</small>{% endif %}</td>
+          <td dir="auto">{{ row.claim[:140] }}{% if row.claim | length > 140 %}…{% endif %}
+            {% if row.source_url | safe_url %}<br><small><a href="{{ row.source_url | safe_url }}" target="_blank" rel="noopener noreferrer" dir="ltr">{{ row.source_url[:70] }}</a></small>{% endif %}</td>
+          <td><span class="tag" data-verdict-tone="{{ verdict_tones.get(row.verdict, 'unsure') }}">{{ row.verdict | verdict_label | tr }}</span></td>
+          <td data-label="{{ t('الخطورة:', 'Risk:') }}">{{ row.risk if row.risk is not none else "—" }}{% if row.risk is not none %}%{% endif %}</td>
+          <td data-label="{{ t('فحص الصورة:', 'Image check:') }}">{{ t("نعم", "yes") if row.image_check else t("النص فقط", "text only") }}</td>
+          <td class="admin-actions">
+            <a class="btn ghost small" href="{{ url_for('admin_open', record_id=row.id) }}">{{ t("افتح", "Open") }}</a>
+            {% if row.id in saved_from %}<span class="tag">{{ t("محفوظة", "saved") }}</span>
+            {% else %}
+            <details class="admin-save">
+              <summary class="btn primary small">{{ t("أضف إلى المحفوظة", "Add to saved") }}</summary>
+              <form method="post" action="{{ url_for('admin_save', record_id=row.id) }}">
+                <label class="field"><span>{{ t("العنوان الظاهر للزوار", "Title shown to visitors") }}</span><input type="text" name="title" maxlength="160" dir="auto" placeholder="{{ row.claim[:90] }}"></label>
+                <button class="btn primary small" type="submit">{{ t("احفظ", "Save") }}</button>
+              </form>
+            </details>
+            {% endif %}
+            <form method="post" action="{{ url_for('admin_delete', record_id=row.id) }}" data-confirm="{{ t('حذف هذا التحقيق نهائياً من الذاكرة؟ لا يمكن التراجع.', 'Delete this run from the store for good? This cannot be undone.') }}"><button class="btn ghost small danger" type="submit">{{ t("احذف", "Delete") }}</button></form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p>{{ t("لا توجد تحقيقات مطابقة.", "No matching runs.") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script>
+document.querySelectorAll("form[data-confirm]").forEach(function (form) {
+  form.addEventListener("submit", function (event) { if (!window.confirm(form.dataset.confirm)) event.preventDefault(); });
+});
+</script>{% endblock %}

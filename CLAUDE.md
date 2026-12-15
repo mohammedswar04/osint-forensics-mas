@@ -264,7 +264,11 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
   decision, 2026-12-14); the footer button turns it off per browser.
   A header button switches the interface between Arabic (default) and English (cookie `lang`,
   `web/i18n.py`; added 2026-12-15). English labels are keyed by the same codes as the Arabic
-  dictionaries; model-written content (report, evidence statements) stays Arabic. `APP_ACCESS_CODE` locks live analysis here too; saved cases stay open.
+  dictionaries; model-written content (report, evidence statements) stays Arabic.
+  `/admin` (added 2026-12-15) lists every stored run (ChromaDB) and lets the owner copy chosen
+  runs into the public "saved cases" list (`saved-<id>` records; image files copied to
+  `chroma_storage/saved_cases/`; saved copies never answer a cache lookup). The two old fixtures
+  show only while no case is saved. `ADMIN_CODE` locks it; without it only localhost gets in. `APP_ACCESS_CODE` locks live analysis here too; saved cases stay open.
 - `benchmark_runner.py`: runs the benchmark cases with and without the red team (and
   without situation analysis), and produces the confusion matrix, per-class
   precision/recall/F1, false-positive rate, Inconclusive rate, and figures at 300 DPI.
@@ -378,8 +382,8 @@ Still to do:
   automated downloads with HTTP 403; do not try to get around it). Then run the benchmark
   once and report its numbers as they come out.
 - The two demo safe-mode cases in `core/cache_manager.py` are hand-written fixtures from the
-  old court design (no evidence matrix; the UI shows a "legacy" note). Replace them with
-  stored results of real pipeline runs.
+  old court design (no evidence matrix; the UI shows a "legacy" note). In the Flask UI they
+  give way to real runs the owner saves from `/admin`; the Streamlit UI still shows them.
 - WeasyPrint needs GTK on Windows; without it the report is exported as HTML.
 - The codespace still runs the Streamlit UI; deploying the Flask UI there is not done.
 
