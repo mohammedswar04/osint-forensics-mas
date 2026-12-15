@@ -8,12 +8,12 @@ cd "$(dirname "$0")/.."
 pkill -f "^python -m streamlit run app\.py" 2>/dev/null || true
 
 # Codespaces secrets reach terminal sessions, but not lifecycle commands or `gh codespace ssh`.
-# Read only the three keys this app needs from the codespace's own env file (never echoed).
+# Read only the keys this app needs from the codespace's own env file (never echoed).
 SECRETS_FILE=/workspaces/.codespaces/shared/.env
 if [ -f "$SECRETS_FILE" ]; then
     while IFS='=' read -r key value; do
         case "$key" in
-            GEMINI_API_KEY|OPENROUTER_API_KEY|APP_ACCESS_CODE)
+            GEMINI_API_KEY|OPENROUTER_API_KEY|FACTCHECK_API_KEY|SERPER_API_KEY|APP_ACCESS_CODE)
                 value="${value%\"}"; value="${value#\"}"
                 if [ -z "${!key:-}" ] && [ -n "$value" ]; then export "$key=$value"; fi
                 ;;

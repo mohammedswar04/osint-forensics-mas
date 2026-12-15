@@ -1,25 +1,35 @@
-"""Open-source tracing: bilingual web search, pHash-confirmed image matches and Wayback dates.
+"""Open-source tracing: where has this image been published before, and when?
 
-DuckDuckGo text search finds pages *about* a claim; it is not a reverse image search, and
-the Wayback CDX API indexes URLs, not image content. So candidate images from the results
-are downloaded and compared with the input by pHash, and only pages whose image matches
-are dated through Wayback. ``is_recycled`` is ``True`` only for a confirmed match that
-predates the claimed event, ``False`` for confirmed matches that do not, and ``None``
-(unknown) when no match is confirmed.
+Free sources are tried from the most to the least decisive:
+
+1. published fact-checks of the same image (Google Fact Check Tools image search, then the
+   local archive in ``core.factcheck_archive``, which also works for uploaded files);
+2. Google Lens through Serper, only when no fact-check matched (its credit is limited);
+3. bilingual web, news and image search, GDELT news around the claimed date, and queries made
+   from text read in the image (watermarks, channel names).
+
+Text search finds pages *about* a claim, and the Wayback CDX API indexes URLs, not image
+content. So candidate images are downloaded and confirmed against the input by pHash, or by
+ORB keypoints when the copy is cropped or mirrored; only confirmed pages are dated (page date,
+Wayback). ``is_recycled`` is ``True`` only for a confirmed match that predates the claimed
+event, ``False`` for confirmed matches that do not, and ``None`` (unknown) when none is
+confirmed. URLs listed in ``excluded_sources`` (a benchmark case's own fact-check) are dropped.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
 from urllib.parse import urljoin, urlparse
 
 import imagehash
+import requests
 from bs4 import BeautifulSoup
 from PIL import Image
 from pydantic import BaseModel, Field
@@ -33,7 +43,12 @@ from agents import (
     invoke_structured,
     wrap_untrusted,
 )
+from agents.image_text import read_image_text, search_queries_from_text
+from config import get_settings
+from core import factcheck_archive
+from core.image_match import confirm_match
 from core.state import InvestigationState
+from core.text_facts import post_facts
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +73,15 @@ MAX_IMAGE_DOWNLOADS = 14
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MATCH_MAX_HAMMING = 8
 RECYCLE_TOLERANCE_DAYS = 1
+
+FACTCHECK_IMAGE_URL = "https://factchecktools.googleapis.com/v1alpha1/claims:imageSearch"
+GDELT_DOC_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
+GDELT_MIN_INTERVAL_S = 5.5  # GDELT allows one request every 5 seconds
+GDELT_WINDOW_DAYS = 7
+GDELT_RESULTS = 15
+
+SERPER_LENS_URL = "https://google.serper.dev/lens"
+REVERSE_RESULTS = 20
 
 WAYBACK_CDX_URL = "https://web.archive.org/cdx/search/cdx"
 WAYBACK_AVAILABLE_URL = "https://archive.org/wayback/available"
@@ -163,15 +187,22 @@ def _fallback_plan(claim: str) -> SearchPlan:
     return SearchPlan(queries_ar=[trimmed], queries_en=[trimmed], claimed_event_date=None)
 
 
-def _plan_queries(claim: str, reference: date) -> Tuple[SearchPlan, Optional[str]]:
+def _plan_queries(claim: str, reference: date, image_subject: str = "") -> Tuple[SearchPlan, Optional[str]]:
+    subject_block = (
+        f"What the image shows (from the vision model):\n{wrap_untrusted('image_subject', image_subject, 600)}\n\n"
+        if image_subject
+        else ""
+    )
     prompt = (
         "You plan web searches for an image-provenance investigation.\n"
         f"{UNTRUSTED_NOTICE}\n\n"
         f"{wrap_untrusted('claim', claim)}\n\n"
+        f"{subject_block}"
         "Tasks:\n"
         "1. Write up to 2 short Arabic search queries and up to 2 short English search queries "
         "(3-8 words each) that would find earlier publications of the same photo: the event "
-        "type, place and distinctive visual subject. Translate between languages as needed.\n"
+        "type, place and distinctive visual subject. At least one query per language must describe "
+        "what is visible in the image rather than repeat the claim. Translate between languages as needed.\n"
         "2. claimed_event_date: the date (YYYY-MM-DD) on which the claim says the pictured event "
         f"happened. If it says 'now', 'today' or 'breaking', use the reference date {reference.isoformat()}. "
         "'Yesterday' or 'last night' means the day before the reference date. If the claim gives "
@@ -185,9 +216,58 @@ def _plan_queries(claim: str, reference: date) -> Tuple[SearchPlan, Optional[str
         return _fallback_plan(claim), f"query planning: {type(exc).__name__}: {exc}"
 
 
-def _run_searches(plan: SearchPlan) -> Tuple[List[Dict[str, Any]], List[str], int]:
+def gdelt_search(query: str, start: date, end: date) -> List[Dict[str, Any]]:
+    """News articles (with their lead image) that GDELT saw between ``start`` and ``end``."""
+    params = {
+        "query": query,
+        "mode": "artlist",
+        "format": "json",
+        "maxrecords": GDELT_RESULTS,
+        "startdatetime": start.strftime("%Y%m%d000000"),
+        "enddatetime": end.strftime("%Y%m%d235959"),
+    }
+    body = http_get(GDELT_DOC_URL, params, cache_ttl_hours=72.0, min_interval=GDELT_MIN_INTERVAL_S, timeout=40.0)
+    text = body.decode("utf-8", errors="replace").strip()
+    if not text.startswith("{"):
+        raise RuntimeError(f"GDELT: {text[:80]}")
+    articles = json.loads(text).get("articles") or []
+    return [
+        {
+            "kind": "news",
+            "query": query,
+            "title": str(a.get("title") or "")[:300],
+            "url": str(a.get("url") or ""),
+            "snippet": "",
+            "date": str(a.get("seendate") or ""),
+            "source": str(a.get("domain") or ""),
+            "engine": "gdelt",
+            "image_url": str(a.get("socialimage") or ""),
+            "thumbnail_url": "",
+        }
+        for a in articles
+        if a.get("url")
+    ]
+
+
+def _run_gdelt(plan: SearchPlan, claimed: Optional[date], errors: List[str]) -> Tuple[List[Dict[str, Any]], int]:
+    """GDELT around the claimed date; skipped when the claim gives no date."""
+    if claimed is None:
+        return [], 0
+    start, end = claimed - timedelta(days=GDELT_WINDOW_DAYS), claimed + timedelta(days=GDELT_WINDOW_DAYS)
+    results: List[Dict[str, Any]] = []
+    successes = 0
+    for query in plan.queries_en[:1] + plan.queries_ar[:1]:
+        try:
+            results += gdelt_search(query, start, end)
+            successes += 1
+        except Exception as exc:
+            errors.append(f"osint gdelt '{query[:40]}': {type(exc).__name__}: {str(exc)[:80]}")
+    return results, successes
+
+
+def _run_searches(plan: SearchPlan, extra_queries: Optional[List[str]] = None) -> Tuple[List[Dict[str, Any]], List[str], int]:
     """Return (normalised results, errors, number of successful calls)."""
-    queries = plan.queries_ar[:MAX_QUERIES_PER_LANGUAGE] + plan.queries_en[:MAX_QUERIES_PER_LANGUAGE]
+    queries = plan.queries_ar[:MAX_QUERIES_PER_LANGUAGE] + plan.queries_en[:MAX_QUERIES_PER_LANGUAGE] + list(extra_queries or [])
     results: List[Dict[str, Any]] = []
     errors: List[str] = []
     successes = 0
@@ -233,6 +313,154 @@ def _run_searches(plan: SearchPlan) -> Tuple[List[Dict[str, Any]], List[str], in
     return results, errors, successes
 
 
+# Reverse image search --------------------------------------------------------------------
+
+
+def reverse_image_search(image_url: str) -> List[Dict[str, Any]]:
+    """Visual matches for a public image URL from Google Lens through Serper.dev.
+
+    Raises ``RuntimeError`` when no key is configured. The key travels in a header, and error
+    messages carry only the HTTP status, never the request.
+    """
+    key = get_settings().serper_api_key
+    if not key:
+        raise RuntimeError("no SERPER_API_KEY configured")
+    try:
+        response = requests.post(
+            SERPER_LENS_URL,
+            headers={"X-API-KEY": key, "Content-Type": "application/json"},
+            json={"url": image_url, "hl": "en"},
+            timeout=60.0,
+        )
+    except requests.RequestException as exc:
+        raise RuntimeError(f"Serper unreachable: {type(exc).__name__}") from None
+    if response.status_code != 200:
+        raise RuntimeError(f"Serper answered HTTP {response.status_code}")
+    try:
+        data = response.json()
+    except ValueError:
+        raise RuntimeError("Serper returned invalid JSON") from None
+    results: List[Dict[str, Any]] = []
+    for item in (data.get("organic") or [])[:REVERSE_RESULTS]:
+        image = str(item.get("imageUrl") or "")
+        thumbnail = str(item.get("thumbnailUrl") or "")
+        if not (image or thumbnail):
+            continue
+        results.append(
+            {
+                "kind": "reverse",
+                "query": "google_lens",
+                "title": str(item.get("title") or "")[:300],
+                "url": str(item.get("link") or ""),
+                "snippet": "",
+                "date": str(item.get("date") or ""),
+                "source": str(item.get("source") or ""),
+                "engine": "google_lens",
+                "image_url": image or thumbnail,
+                "thumbnail_url": thumbnail,
+            }
+        )
+    return results
+
+
+def factcheck_image_search(image_url: str) -> List[Dict[str, Any]]:
+    """Published fact-checks of the image at ``image_url`` (Google Fact Check Tools).
+
+    Google answers 404 when it cannot fetch the image or knows no review of it; both mean
+    "no match". The key travels in a header.
+    """
+    key = get_settings().factcheck_api_key
+    if not key:
+        raise RuntimeError("no FACTCHECK_API_KEY configured")
+    try:
+        body = http_get(FACTCHECK_IMAGE_URL, {"imageUri": image_url}, headers={"X-Goog-Api-Key": key}, cache_ttl_hours=24.0)
+    except requests.HTTPError as exc:
+        status = exc.response.status_code if exc.response is not None else None
+        if status == 404:
+            return []
+        raise RuntimeError(f"Fact Check image search answered HTTP {status}") from None
+    data = json.loads(body.decode("utf-8") or "{}")
+    found: List[Dict[str, Any]] = []
+    for result in data.get("results") or data.get("claims") or []:
+        claim = result.get("claim") or result
+        for review in claim.get("claimReview") or []:
+            if review.get("url"):
+                found.append(
+                    {
+                        "review_url": str(review["url"]),
+                        "publisher": str((review.get("publisher") or {}).get("name") or ""),
+                        "rating": str(review.get("textualRating") or ""),
+                        "title": str(review.get("title") or "")[:300],
+                        "claim_text": str(claim.get("text") or "")[:500],
+                        "review_date": str(review.get("reviewDate") or claim.get("claimDate") or "")[:10],
+                        "origin": "factcheck_image_search",
+                    }
+                )
+    return found
+
+
+def _excluded_urls(state: InvestigationState) -> set[str]:
+    return {factcheck_archive.normalize_url(u) for u in state.get("excluded_sources") or [] if u}
+
+
+def _find_factchecks(state: InvestigationState, claim: str, errors: List[str]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Published fact-checks of this exact image, from Google and from the local archive."""
+    found: List[Dict[str, Any]] = []
+    status: Dict[str, Any] = {"image_search": "unavailable", "archive_entries": 0}
+    image_url = _public_image_url(state)
+    if image_url and get_settings().factcheck_api_key:
+        try:
+            found += factcheck_image_search(image_url)
+            status["image_search"] = "completed"
+        except Exception as exc:
+            status["image_search"] = "failed"
+            errors.append(f"fact-check image search: {exc}")
+    elif image_url is None:
+        status["image_search_reason_ar"] = "الصورة مرفوعة بلا رابط عام، فاعتُمد الأرشيف المحلي وحده."
+    entries = factcheck_archive.load_archive()
+    status["archive_entries"] = len(entries)
+    phash_hex = state.get("image_phash")
+    if phash_hex and entries:
+        found += [{**e, "origin": "local_archive"} for e in factcheck_archive.lookup(phash_hex, entries)]
+    excluded = _excluded_urls(state)
+    unique: Dict[str, Dict[str, Any]] = {}
+    for item in found:
+        key = factcheck_archive.normalize_url(item["review_url"])
+        if key not in excluded and key not in unique:
+            unique[key] = item
+    matches = [
+        {**m, "page_url": m["review_url"], "snippet": f"{m.get('claim_text', '')} | {m.get('rating', '')}"}
+        for m in unique.values()
+    ]
+    story_error = check_story_consistency(claim, matches)
+    if story_error:
+        errors.append(story_error)
+    status["matches"] = len(matches)
+    return matches, status
+
+
+def _public_image_url(state: InvestigationState) -> Optional[str]:
+    """The image's own public URL (link submissions only; uploads have none)."""
+    url = str((state.get("source_metadata") or {}).get("downloaded_image_url") or "")
+    return url if urlparse(url).scheme in {"http", "https"} else None
+
+
+def _run_reverse_search(state: InvestigationState) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    image_url = _public_image_url(state)
+    if not get_settings().serper_api_key:
+        return [], {"status": "unavailable", "reason_ar": "لم يُضبط مفتاح Serper، فلم يُجرَ بحث عكسي آلي بالصورة."}
+    if image_url is None:
+        return [], {
+            "status": "unavailable",
+            "reason_ar": "الصورة مرفوعة من الجهاز ولا رابط عاماً لها، والبحث العكسي الآلي يحتاج رابطاً عاماً للصورة.",
+        }
+    try:
+        results = reverse_image_search(image_url)
+    except Exception as exc:
+        return [], {"status": "failed", "reason_ar": f"تعذّر البحث العكسي: {exc}"}
+    return results, {"status": "completed", "provider": "Google Lens (Serper.dev)", "results": len(results)}
+
+
 # Image matching --------------------------------------------------------------------------
 
 
@@ -253,7 +481,7 @@ def _page_metadata(page_url: str) -> Dict[str, str]:
     return found
 
 
-def _image_phash(url: str, referer: str) -> imagehash.ImageHash:
+def _fetch_image(url: str, referer: str) -> Image.Image:
     data = http_get(
         url,
         max_bytes=MAX_IMAGE_BYTES,
@@ -262,7 +490,33 @@ def _image_phash(url: str, referer: str) -> imagehash.ImageHash:
         headers={"Referer": referer} if referer else None,
     )
     with Image.open(BytesIO(data)) as img:
-        return imagehash.phash(img.convert("RGB"))
+        return img.convert("RGB")
+
+
+# A page modified this many days after it was first published is an "updated" page (galleries,
+# "over the years" roundups, live pages): its first date says nothing about when this image
+# was added, so it cannot date the image.
+UPDATED_PAGE_DAYS = 30
+
+
+def _page_dates(page_url: str) -> Tuple[Optional[str], Optional[str]]:
+    """The page's first publication date and last update date (htmldate on the cached HTML)."""
+    try:
+        from htmldate import find_date
+
+        html = http_get(page_url, max_bytes=3 * 1024 * 1024, cache_ttl_hours=24.0).decode("utf-8", errors="replace")
+        original = find_date(html, original_date=True, outputformat="%Y-%m-%d", extensive_search=False)
+        updated = find_date(html, original_date=False, outputformat="%Y-%m-%d", extensive_search=False)
+        return original, updated
+    except Exception as exc:
+        logger.debug("No page date for %s: %s", page_url, exc)
+        return None, None
+
+
+def is_updated_page(published: Optional[str], updated: Optional[str]) -> bool:
+    """True when the page was modified long after it was first published."""
+    first, last = parse_date(published), parse_date(updated)
+    return bool(first and last and (last - first).days > UPDATED_PAGE_DAYS)
 
 
 def _collect_candidates(results: List[Dict[str, Any]], errors: List[str]) -> List[Dict[str, str]]:
@@ -285,8 +539,9 @@ def _collect_candidates(results: List[Dict[str, Any]], errors: List[str]) -> Lis
             }
         )
 
-    for result in results:
-        if result["kind"] in {"image", "news"} and result["image_url"]:
+    # Visual matches from a reverse image search are the most likely copies, so they come first.
+    for result in sorted(results, key=lambda r: 0 if r["kind"] == "reverse" else 1):
+        if result["kind"] in {"reverse", "image", "news"} and result["image_url"]:
             add(result["image_url"], result["thumbnail_url"], result["url"], result["date"], result["kind"], result)
     pages = [r for r in results if r["kind"] in {"text", "news"} and r["url"]][:MAX_PAGES_FOR_OG_IMAGE]
     for result in pages:
@@ -300,24 +555,38 @@ def _collect_candidates(results: List[Dict[str, Any]], errors: List[str]) -> Lis
 
 
 def _match_candidates(
-    candidates: List[Dict[str, str]], target: imagehash.ImageHash, errors: List[str]
+    candidates: List[Dict[str, str]],
+    target: imagehash.ImageHash,
+    errors: List[str],
+    target_image: Optional[Image.Image] = None,
 ) -> List[Dict[str, Any]]:
+    """Candidates confirmed as the same photograph: by pHash, else by ORB (crop / mirror)."""
     matches: List[Dict[str, Any]] = []
     for candidate in candidates[:MAX_IMAGE_DOWNLOADS]:
-        distance: Optional[int] = None
+        image: Optional[Image.Image] = None
         for url in (candidate["image_url"], candidate["fallback_url"]):
             if not url:
                 continue
             try:
-                distance = int(_image_phash(url, candidate["page_url"]) - target)
+                image = _fetch_image(url, candidate["page_url"])
                 break
             except Exception as exc:
                 logger.debug("Candidate image %s unusable: %s", url, exc)
-        if distance is None:
+        if image is None:
             errors.append(f"osint candidate image unusable: {urlparse(candidate['image_url']).netloc}")
             continue
+        distance = int(imagehash.phash(image) - target)
         if distance <= MATCH_MAX_HAMMING:
-            matches.append({**candidate, "phash_distance": distance})
+            matches.append({**candidate, "phash_distance": distance, "transform": "full"})
+            continue
+        if target_image is not None:
+            try:
+                orb = confirm_match(target_image, image)
+            except Exception as exc:
+                logger.debug("ORB failed on %s: %s", candidate["image_url"], exc)
+                continue
+            if orb["matched"]:
+                matches.append({**candidate, "phash_distance": distance, "transform": orb["transform"], "orb_inliers": orb["inliers"]})
     return matches
 
 
@@ -370,7 +639,18 @@ def _date_matches(matches: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     dated: List[Dict[str, Any]] = []
     for match in matches:
         wayback = wayback_earliest(match["page_url"]) if match["page_url"] else None
-        candidates = [d for d in (parse_date(match["date_hint"]), parse_date((wayback or {}).get("date"))) if d]
+        page_published, page_updated = _page_dates(match["page_url"]) if match["page_url"] else (None, None)
+        updated_page = is_updated_page(page_published, page_updated)
+        if updated_page:
+            # The image may have been added in any later update: neither the first publication
+            # date, nor the URL's first Wayback capture, nor a search date hint dates it.
+            candidates = []
+        else:
+            candidates = [
+                d
+                for d in (parse_date(match["date_hint"]), parse_date((wayback or {}).get("date")), parse_date(page_published))
+                if d
+            ]
         earliest = min(candidates) if candidates else None
         dated.append(
             {
@@ -381,6 +661,10 @@ def _date_matches(matches: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "title": match.get("title", ""),
                 "snippet": match.get("snippet", ""),
                 "published_hint": match["date_hint"] or None,
+                "page_published": page_published,
+                "page_updated": page_updated,
+                "updated_page": updated_page,
+                "transform": match.get("transform", "full"),
                 "wayback_first_capture": wayback,
                 "earliest_date": earliest.isoformat() if earliest else None,
             }
@@ -421,8 +705,10 @@ def check_story_consistency(claim: str, matches: List[Dict[str, Any]]) -> Option
         f"{wrap_untrusted('earlier_publications', listing, 5000)}\n\n"
         "For every numbered publication decide whether it tells the SAME story as the claim (same person, "
         "same event, same place) -> 'same_story'; a clearly DIFFERENT person, event, place or date -> "
-        "'different_story'; or there is too little text to tell -> 'unknown'. Give a one-sentence reason "
-        "in Arabic (reason_ar)."
+        "'different_story'; or there is too little text to tell -> 'unknown'. A page that collects many "
+        "items over time (a gallery, a roundup such as 'over the years', a list, an archive or a live page) "
+        "may include this very item, so it is 'unknown' unless its text clearly ties the photo to another "
+        "person or event. Give a one-sentence reason in Arabic (reason_ar)."
     )
     try:
         result = invoke_structured(prompt, StoryCheck)
@@ -485,16 +771,47 @@ def _summary(
     )
 
 
+def _factcheck_summary(matches: List[Dict[str, Any]]) -> str:
+    if not matches:
+        return ""
+    first = matches[0]
+    return (
+        f"الصورة نفسها سبق أن دققها {first.get('publisher') or 'مدقق حقائق'} وصنّفها «{first.get('rating') or 'غير محدد'}» "
+        f"({len(matches)} تحقيق منشور). "
+    )
+
+
 def osint_agent(state: InvestigationState) -> Dict[str, Any]:
     """LangGraph node: bilingual search, pHash-confirmed matches, Wayback first captures."""
     try:
-        claim = state["claim_text"]
+        # Plan searches and compare stories with the post's facts, not its filler words.
+        claim = " ".join(post_facts(state)) or state["claim_text"]
         reference = _reference_date(state)
-        plan, plan_error = _plan_queries(claim, reference)
+        image_subject = str((state.get("case_context") or {}).get("image_subject_ar") or "")
+        plan, plan_error = _plan_queries(claim, reference, image_subject)
         claimed_date = parse_date(plan.claimed_event_date)
         errors: List[str] = [plan_error] if plan_error else []
 
-        results, search_errors, successes = _run_searches(plan)
+        image_text = read_image_text(Path(state["image_path"]), claimed_date)
+        factcheck_matches, factcheck_status = _find_factchecks(state, claim, errors)
+        if factcheck_matches:
+            reverse_results, reverse_status = [], {
+                "status": "skipped",
+                "reason_ar": "عُثر على تحقيق منشور للصورة نفسها، فلم يُستهلك رصيد البحث العكسي.",
+            }
+        else:
+            reverse_results, reverse_status = _run_reverse_search(state)
+        if reverse_status["status"] == "failed":
+            errors.append(f"reverse image search: {reverse_status['reason_ar']}")
+        results, search_errors, successes = _run_searches(plan, search_queries_from_text(image_text.get("texts") or []))
+        gdelt_results, gdelt_successes = _run_gdelt(plan, claimed_date, errors)
+        excluded = _excluded_urls(state)
+        results = [
+            r for r in reverse_results + results + gdelt_results
+            if not r["url"] or factcheck_archive.normalize_url(r["url"]) not in excluded
+        ]
+        successes += gdelt_successes + (1 if reverse_status["status"] == "completed" else 0)
+        successes += 1 if factcheck_status.get("image_search") == "completed" or factcheck_status["archive_entries"] else 0
         errors.extend(search_errors)
 
         source_capture: Optional[Dict[str, str]] = None
@@ -505,6 +822,7 @@ def osint_agent(state: InvestigationState) -> Dict[str, Any]:
         if successes == 0:
             report = failed_report("osint", RuntimeError("all web searches failed"))
             report["source_url_first_capture"] = source_capture
+            report["reverse_search"] = reverse_status
             report["errors"] = errors[:10]
             return {"osint_report": report, "errors": [f"osint: {e}" for e in errors[:5]]}
 
@@ -515,8 +833,10 @@ def osint_agent(state: InvestigationState) -> Dict[str, Any]:
             with Image.open(Path(state["image_path"])) as img:
                 target = imagehash.phash(img.convert("RGB"))
 
+        with Image.open(Path(state["image_path"])) as opened:
+            target_image = opened.convert("RGB")
         candidates = _collect_candidates(results, errors)
-        matches = _date_matches(_match_candidates(candidates, target, errors))
+        matches = _date_matches(_match_candidates(candidates, target, errors, target_image))
         story_error = check_story_consistency(claim, matches)
         if story_error:
             errors.append(story_error)
@@ -536,7 +856,9 @@ def osint_agent(state: InvestigationState) -> Dict[str, Any]:
             is_recycled = (claimed_date - earliest).days > RECYCLE_TOLERANCE_DAYS
 
         confidence = 0.3
-        if different_story:
+        if factcheck_matches:
+            confidence = 0.9
+        elif different_story:
             confidence = 0.8
         elif is_recycled is True:
             confidence = 0.85 if any(m["wayback_first_capture"] for m in matches) else 0.7
@@ -572,10 +894,15 @@ def osint_agent(state: InvestigationState) -> Dict[str, Any]:
             "reference_date": reference.isoformat(),
             "queries": {"ar": plan.queries_ar, "en": plan.queries_en},
             "candidates_checked": min(len(candidates), MAX_IMAGE_DOWNLOADS),
+            "reverse_search": reverse_status,
+            "factcheck_image_matches": factcheck_matches,
+            "factcheck_search": factcheck_status,
+            "image_text": image_text,
+            "gdelt_results": len(gdelt_results),
             "match_threshold_hamming": MATCH_MAX_HAMMING,
             "source_url_first_capture": source_capture,
             "confidence": confidence,
-            "summary": _summary(
+            "summary": _factcheck_summary(factcheck_matches) + _summary(
                 is_recycled,
                 earliest.isoformat() if earliest else None,
                 claimed_date,
@@ -586,6 +913,11 @@ def osint_agent(state: InvestigationState) -> Dict[str, Any]:
             "limitations_ar": (
                 "أقدم ظهور معروف هو أقدم ما عُثر عليه فقط، وقد تكون الصورة نُشرت قبل ذلك في مصدر غير مؤرشف. "
                 "الصور المقصوصة أو المعكوسة بشدة قد لا تتطابق بصمتها. أرشفة رابط المنشور نفسه لا تدل على عمر الصورة."
+                + (
+                    ""
+                    if reverse_status["status"] == "completed"
+                    else " لم يُجرَ بحث عكسي آلي بالصورة، فاعتمد التتبع على البحث بالكلمات وحده، وقد تفوته نسخ أقدم من الصورة."
+                )
             ),
             "errors": errors[:10],
         }
@@ -595,6 +927,7 @@ def osint_agent(state: InvestigationState) -> Dict[str, Any]:
             f"time_sensitive={time_sensitive} different_story={len(different_story)}",
         ]
         evidence += injection_evidence("search results", [f"{r['title']} {r['snippet']}" for r in results])
+        evidence += injection_evidence("text in the image", image_text.get("texts") or [])
         return {"osint_report": report, "evidence_log": evidence}
     except Exception as exc:
         logger.exception("OSINT agent failed")

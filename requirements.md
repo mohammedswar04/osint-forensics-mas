@@ -39,7 +39,7 @@ Keywords: **MUST** is mandatory, **SHOULD** is expected unless there is a docume
 | FR-3.2 | Language MUST be detected automatically: `ar` when Arabic Unicode characters (U+0600–U+06FF) exceed 30% of alphabetic characters, otherwise `en`. |
 | FR-3.3 | OSINT search MUST run in both languages regardless of the claim language. |
 | FR-3.4 | The claim embedding MUST use a multilingual model (`paraphrase-multilingual-MiniLM-L12-v2`) so Arabic and English paraphrases of one claim are close. |
-| FR-3.5 | The judge's detailed report and all end-user UI text MUST be Modern Standard Arabic, right-to-left. |
+| FR-3.5 | The detailed report and all end-user UI text MUST be Modern Standard Arabic, right-to-left. |
 
 ### 1.4 Analysis and verdict
 
@@ -47,12 +47,20 @@ Keywords: **MUST** is mandatory, **SHOULD** is expected unless there is a docume
 |--------|-------------|
 | FR-4.0 | A situation analysis MUST run before any technical check. It MUST classify the post and the image's role, state whether the claim depends on the photo being recent, list the questions that decide the case, and select the relevant checks. Routing MUST rest on fixed rules applied to that analysis, and a failed analysis MUST fall back to running every check. |
 | FR-4.1 | The evidence agents selected by the situation analysis MUST run in parallel in one LangGraph superstep. A deliberately skipped agent MUST be reported as "skipped" (not relevant), never as missing evidence. |
-| FR-4.2 | The courtroom MUST run sequentially: prosecutor, devil's advocate, judge. |
-| FR-4.3 | The devil's advocate and the situation analysis MUST each be removable through a graph factory flag for the ablation study. |
-| FR-4.4 | `final_verdict.category` MUST be exactly one of `Authentic`, `Out-of-Context`, `Digitally Manipulated`, `AI-Generated`, `Inconclusive`. |
+| FR-4.2 | The verdict MUST be computed by fixed rules from an evidence matrix (`evaluation/EVIDENCE_RULES.md`): item strength and stance come from a table, never from a model. Sequence: red team, rule decision, report writer. |
+| FR-4.2a | The red team MAY downgrade an item one step only when its alternative explanation is grounded in another item of an allowed kind; ungrounded challenges are recorded without effect. |
+| FR-4.2b | The report writer MUST NOT change the verdict: a report naming another verdict is replaced by a fixed template. |
+| FR-4.2c | `EVIDENCE_RULES.md` MUST be frozen before any benchmark run; later changes are logged in it with their date. |
+| FR-4.3 | The red team and the situation analysis MUST each be removable through a graph factory flag for the ablation study. |
+| FR-4.4 | `final_verdict.category` MUST be exactly one of `Authentic`, `Out-of-Context`, `Digitally Manipulated`, `AI-Generated`, `False Claim`, `Inconclusive`. |
 | FR-4.5 | A failed agent MUST be treated as missing evidence, pushing toward `Inconclusive`. |
 | FR-4.6 | Weak evidence (missing EXIF, uniform ELA from recompression, mid-range classifier score) MUST be labeled weak, with stated confidence and limitations. |
-| FR-4.7 | `is_recycled=True` MUST only be set for a pHash-confirmed match that predates the claimed event, and only when the claim is time-sensitive; no confirmed match means "unknown". An earlier copy published for a different person or story MUST be reported separately as strong evidence. |
+| FR-4.7 | `is_recycled=True` MUST only be set for a pHash-confirmed match that predates the claimed event, and only when the claim is time-sensitive; no confirmed match means "unknown". An earlier copy published for a different person or story MUST be reported separately as strong evidence. A match may also be confirmed by ORB keypoints (cropped or mirrored copies), and the transform is recorded. |
+| FR-4.8 | OSINT MUST look for published fact-checks of the same image (image search for public URLs, local archive for all) before spending Serper credit, and MUST drop URLs in `excluded_sources`. The local archive MUST skip benchmark URLs and images. Uploaded images MUST NOT be re-hosted publicly. No face recognition. |
+| FR-4.10 | The text and OSINT agents MUST read the post's facts only: filler and clickbait phrases, links, mentions and emojis removed (`core/text_facts.py`) and the rest restated as neutral facts by the situation analysis. The original text MUST be kept for the cache and the report. |
+| FR-4.11 | The risk score MUST come from one fixed weighted formula for every post (`core/risk.py`): text truth 0.40, image AI-generated or edited 0.25, image belongs to the post 0.25, publishing outlet's bias 0.10; an unchecked axis is left out and the weights renormalised. The UI and the report MUST show every axis with its weight, score and contribution. |
+| FR-4.12 | Outlet bias MUST come from the AllSides ratings file (CC BY-NC 4.0, with attribution) and MUST NOT decide a verdict on its own. Outlets not in the file are unrated; a rating MUST NOT be invented. |
+| FR-4.9 | Only services that need no bank card and no phone number MAY be used, and only those that take their key in a header. |
 
 ### 1.5 Caching and Demo Safe-Mode
 
@@ -85,7 +93,7 @@ Keywords: **MUST** is mandatory, **SHOULD** is expected unless there is a docume
 | NFR-1.4 | When a cloud key is missing or `FORCE_LOCAL_MODE=true`, the router MUST go directly to Ollama. |
 | NFR-1.5 | Text fallback order: `qwen2.5:14b`, then `llama3.1:8b`. Vision fallback: `llama3.2-vision`. |
 | NFR-1.6 | Model IDs MUST be constants in `config.py`, overridable from `.env`. Retired models are reported to the owner, not swapped silently. |
-| NFR-1.7 | Default temperature is 0.1; benchmark runs use the lowest temperature each provider allows. |
+| NFR-1.7 | Default temperature is 0 (accepted by Gemini 3.x, checked 2026-12-12) so benchmark runs are reproducible; the red team and the report writer use a stronger model (`COURT_MODEL`, default gemini-3.5-flash) with the normal chain as fallback. |
 
 Model status checked on 2026-12-06:
 
@@ -103,7 +111,7 @@ Model status checked on 2026-12-06:
 |---------|-------------|
 | NFR-2.1 | With no network, the system MUST still answer demo cases from the cache and run LLM calls on Ollama. |
 | NFR-2.2 | No agent may crash the graph; failures become `status="failed"` reports. |
-| NFR-2.3 | DuckDuckGo, Wayback and Open-Meteo calls MUST use polite delays and retry with backoff; raw responses SHOULD be cached on disk during development. |
+| NFR-2.3 | DuckDuckGo, Wayback and GDELT calls MUST use polite delays and retry with backoff; raw responses SHOULD be cached on disk during development. |
 | NFR-2.4 | `pytest` MUST pass with no network and no API keys (LLM, HTTP and ViT are mocked). |
 
 ### 2.3 Security and privacy

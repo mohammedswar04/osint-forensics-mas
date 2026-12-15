@@ -4,11 +4,13 @@ Every LLM call in the project goes through :meth:`LLMRouter.invoke_with_fallback
 never instantiate provider clients themselves.
 
 Routing (each step runs only if the previous one raised, timed out or answered empty):
+    court  -> Gemini COURT_MODEL -> then the text chain below (tier name kept for .env compatibility)
     text   -> Gemini -> OpenRouter (free models) -> Ollama qwen2.5:14b -> Ollama llama3.1:8b
     vision -> Gemini -> OpenRouter (free vision models) -> Ollama llama3.2-vision
 
-Groq is no longer used: the owner's network is blocked by Groq (HTTP 403 for any key), so
-on 2026-12-06 the owner chose Gemini + OpenRouter for both text and vision.
+The red team and the report writer reason over the whole evidence matrix, so they get a
+stronger model; every other step keeps the fast one. The verdict itself is computed by fixed
+rules (agents/decision.py), not by any model.
 
 Model IDs are constants here and can be overridden from ``.env``. Providers retire models;
 check that these IDs are still served before relying on them (see requirements.md, NFR-1.6).
@@ -28,20 +30,19 @@ from pathlib import Path
 from typing import Literal, Optional
 
 from dotenv import load_dotenv
-from langchain_core.language_models import LanguageModelInput
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage
-from langchain_core.runnables import Runnable
 
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT: Path = Path(__file__).resolve().parent
 load_dotenv(PROJECT_ROOT / ".env")
 
-# Gemini (primary for text and vision). gemini-3.5-flash-lite answers in ~2 s; set
-# REASONING_MODEL=gemini-3.5-flash in .env for stronger but much slower court reasoning.
+# Gemini (primary for text and vision). gemini-3.5-flash-lite answers in ~2 s.
 DEFAULT_REASONING_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_VISION_MODEL = "gemini-3.5-flash-lite"
+# Stronger model for the red team and the report writer; checked to be served on 2026-12-12.
+DEFAULT_COURT_MODEL = "gemini-3.5-flash"
 
 # OpenRouter free models (second cloud tier). OpenRouter tries them in order through its
 # "models" fallback list. Free models change often; verify them before a demo.
@@ -63,7 +64,8 @@ DEFAULT_LOCAL_REASONING_BACKUP_MODEL = "llama3.1:8b"
 DEFAULT_LOCAL_VISION_MODEL = "llama3.2-vision"
 DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434"
 
-DEFAULT_TEMPERATURE = 0.1
+# 0 for reproducible thesis numbers; Gemini 3.x accepts it (checked 2026-12-12).
+DEFAULT_TEMPERATURE = 0.0
 DEFAULT_TIMEOUT_SECONDS = 90.0
 # Images sent to vision models are downscaled to this many pixels on the longest side.
 VLM_MAX_SIDE = 1600
@@ -74,7 +76,7 @@ DEFAULT_CACHE_PHASH_MAX_DISTANCE = 4
 DEFAULT_CACHE_COSINE_MIN = 0.90
 
 CacheMatchMode = Literal["and", "or"]
-LLMRunnable = Runnable[LanguageModelInput, BaseMessage]
+Tier = Literal["default", "court"]
 
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", flags=re.DOTALL | re.IGNORECASE)
 
@@ -158,6 +160,7 @@ class Settings:
     force_local_mode: bool
     reasoning_model: str
     vision_model: str
+    court_model: str
     openrouter_text_models: tuple[str, ...]
     openrouter_vision_models: tuple[str, ...]
     local_reasoning_model: str
@@ -172,6 +175,8 @@ class Settings:
     cache_match_mode: CacheMatchMode
     cache_phash_max_distance: int
     cache_cosine_min: float
+    factcheck_api_key: str
+    serper_api_key: str
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -183,6 +188,7 @@ class Settings:
             force_local_mode=_env_bool("FORCE_LOCAL_MODE", False),
             reasoning_model=_env_str("REASONING_MODEL", DEFAULT_REASONING_MODEL),
             vision_model=_env_str("VISION_MODEL", DEFAULT_VISION_MODEL),
+            court_model=_env_str("COURT_MODEL", DEFAULT_COURT_MODEL),
             openrouter_text_models=_env_list("OPENROUTER_TEXT_MODELS", DEFAULT_OPENROUTER_TEXT_MODELS),
             openrouter_vision_models=_env_list("OPENROUTER_VISION_MODELS", DEFAULT_OPENROUTER_VISION_MODELS),
             local_reasoning_model=_env_str("LOCAL_REASONING_MODEL", DEFAULT_LOCAL_REASONING_MODEL),
@@ -201,6 +207,11 @@ class Settings:
                 "CACHE_PHASH_MAX_DISTANCE", DEFAULT_CACHE_PHASH_MAX_DISTANCE
             ),
             cache_cosine_min=_env_float("CACHE_COSINE_MIN", DEFAULT_CACHE_COSINE_MIN),
+            # Google Fact Check Tools API (free). A Gemini key works only if that API is enabled
+            # on the same Google Cloud project; otherwise set a dedicated key.
+            factcheck_api_key=(os.getenv("FACTCHECK_API_KEY", "").strip() or os.getenv("GEMINI_API_KEY", "").strip()),
+            # Optional reverse image search (Google Lens via Serper.dev; free starter credits).
+            serper_api_key=os.getenv("SERPER_API_KEY", "").strip(),
         )
 
     @property
@@ -210,14 +221,6 @@ class Settings:
     @property
     def use_openrouter(self) -> bool:
         return bool(self.openrouter_api_key) and not self.force_local_mode
-
-    @property
-    def use_cloud_reasoning(self) -> bool:
-        return self.use_gemini or (self.use_openrouter and bool(self.openrouter_text_models))
-
-    @property
-    def use_cloud_vision(self) -> bool:
-        return self.use_gemini or (self.use_openrouter and bool(self.openrouter_vision_models))
 
 
 class LLMUnavailableError(RuntimeError):
@@ -239,19 +242,11 @@ class LLMRouter:
         from langchain_google_genai import ChatGoogleGenerativeAI
 
         s = self.settings
-        # Gemini 3.x removed some sampling parameters, so temperature is only sent when
-        # GEMINI_TEMPERATURE is set explicitly.
-        if s.gemini_temperature is None:
-            return ChatGoogleGenerativeAI(
-                model=model,
-                google_api_key=s.gemini_api_key,
-                timeout=s.request_timeout_s,
-                max_retries=1,
-            )
+        temperature = s.temperature if s.gemini_temperature is None else s.gemini_temperature
         return ChatGoogleGenerativeAI(
             model=model,
             google_api_key=s.gemini_api_key,
-            temperature=s.gemini_temperature,
+            temperature=temperature,
             timeout=s.request_timeout_s,
             max_retries=1,
         )
@@ -315,21 +310,16 @@ class LLMRouter:
     def get_local_vision_llm(self) -> BaseChatModel:
         return self._ollama(self.settings.local_vision_model)
 
-    def _chain(self, vision: bool) -> list[Backend]:
+    def _chain(self, vision: bool, tier: Tier = "default") -> list[Backend]:
+        s = self.settings
         if vision:
-            local: list[Backend] = [(f"ollama:{self.settings.local_vision_model}", self.get_local_vision_llm())]
+            local: list[Backend] = [(f"ollama:{s.local_vision_model}", self.get_local_vision_llm())]
             return self.cloud_vision_backends() + local
-        return self.cloud_reasoning_backends() + self.get_local_reasoning_llms()
-
-    def get_reasoning_llm(self) -> LLMRunnable:
-        """First available text model, with every later backend attached as a fallback."""
-        (_, first), *rest = self._chain(vision=False)
-        return first.with_fallbacks([model for _, model in rest]) if rest else first
-
-    def get_vision_llm(self) -> LLMRunnable:
-        """First available vision model, with every later backend attached as a fallback."""
-        (_, first), *rest = self._chain(vision=True)
-        return first.with_fallbacks([model for _, model in rest]) if rest else first
+        chain = self.cloud_reasoning_backends() + self.get_local_reasoning_llms()
+        if tier == "court" and s.use_gemini and s.court_model and s.court_model != s.reasoning_model:
+            # If the stronger model is rate-limited, the call still runs on the usual chain.
+            chain.insert(0, (f"gemini:{s.court_model}", self._gemini(s.court_model)))
+        return chain
 
     # Invocation ------------------------------------------------------------------------
 
@@ -385,8 +375,10 @@ class LLMRouter:
             raise ValueError("model returned an empty response")
         return text
 
-    def invoke_with_fallback(self, prompt: str, image_path: Optional[Path] = None) -> str:
+    def invoke_with_fallback(self, prompt: str, image_path: Optional[Path] = None, *, tier: Tier = "default") -> str:
         """Run ``prompt`` (with an optional image) and return the model's text.
+
+        ``tier="court"`` puts the stronger court model first (text calls only).
 
         Backends are tried in order: Gemini, OpenRouter, then local Ollama. Any exception
         (API error, quota, rate limit, timeout, empty answer) is logged as a warning and the
@@ -401,7 +393,7 @@ class LLMRouter:
                 raise FileNotFoundError(f"Image not found: {image_path}")
 
         message = self._build_message(prompt, image_path)
-        chain = self._chain(vision=image_path is not None)
+        chain = self._chain(vision=image_path is not None, tier=tier)
         failures: list[str] = []
         for position, (label, model) in enumerate(chain):
             try:

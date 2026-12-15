@@ -14,11 +14,12 @@ short_description: Multi-agent verification of news images and their claims
 نظام متعدد الوكلاء (مشروع تخرج) يتحقق من مصدر صورة إخبارية والادعاء المرافق لها. يبدأ بتحليل الموقف لفهم نوع المنشور وما يجب التحقق منه، ثم يشغّل الفحوص ذات الصلة فقط:
 - **التحليل الجنائي للصورة:** ELA، وFFT، ومصنّف ViT، وفحص EXIF/C2PA.
 - **التتبع في المصادر المفتوحة:** بحث عربي وإنجليزي، ومطابقة بالبصمة pHash، وأرشيف Wayback.
-- **الاتساق الجغرافي والزمني:** نموذج رؤية يقارن المشهد بأرشيف Open-Meteo.
+- **التحقق من نص الخبر:** يقرأ الحقائق فقط بعد حذف الكلمات الإضافية والمثيرة، ويطابقها بقواعد تدقيق الحقائق والأخبار.
+- **تحيّز القنوات:** تقييمات AllSides لتحيّز وسائل الإعلام (رخصة CC BY-NC 4.0) تدخل وزناً محدوداً في الحساب، ولا تحدد الحكم وحدها.
 
-بعدها تُعقد محكمة عدائية من ثلاثة أدوار (الادعاء العام، ومحامي الشيطان، والقاضي) تُصدر حكماً عربياً بإحدى خمس فئات: صحيحة، مضللة (خارج السياق)، معدّلة رقمياً، مفبركة بالذكاء الاصطناعي، غير حاسمة.
+بعدها تتحول نتائج الفحوص إلى مصفوفة أدلة مقابل فرضيات متنافسة، ويعترض فريق أحمر على الأدلة الداعمة للحكم المتصدر، ثم تحسب قواعد ثابتة الحكم بإحدى ست فئات: صحيحة، مضللة (خارج السياق)، معدّلة رقمياً، مفبركة بالذكاء الاصطناعي، خبر كاذب، غير حاسمة. ويجيب التقرير عن ثلاثة أسئلة: هل نص الخبر صحيح؟ هل الصورة مولّدة أو معدّلة؟ هل الصورة تخص هذا الخبر فعلاً؟ يكتب النموذج اللغوي التقرير العربي فقط ولا يغيّر الحكم. نسبة الخطورة معادلة ثابتة لكل الأخبار: صحة النص 40%، الصورة مولّدة أو معدّلة 25%، الصورة تخص الخبر 25%، تحيّز الجهة الناشرة 10%.
 
-A multi-agent system (graduation thesis) that verifies the provenance of a news image together with its claim. A situation analysis decides what kind of post it is and which checks apply. Pixel forensics, open-source tracing and geo/weather consistency then run in parallel, and an adversarial courtroom (prosecutor, devil's advocate, judge) issues an Arabic verdict.
+A multi-agent system (graduation thesis) that verifies the provenance of a news image together with its claim. A situation analysis decides what kind of post it is and which checks apply. Pixel forensics, open-source tracing and verification of the post's facts (filler words removed) then run in parallel, and their findings become an evidence matrix over competing hypotheses. A red team challenges the evidence behind the leading verdict, fixed rules compute the verdict, and the language model only writes the Arabic report. A fixed weighted formula gives the risk score (text 40%, image AI/edited 25%, image belongs to the post 25%, outlet bias from AllSides ratings 10%).
 
 ## التجربة على الإنترنت · Live demo
 - **وضع العرض الآمن:** متاح لأي زائر، ويعرض حالتين جاهزتين دون استهلاك أي مفتاح.
@@ -63,8 +64,10 @@ python -m venv .venv
 .venv\Scripts\activate          # Windows  (Linux/macOS: source .venv/bin/activate)
 pip install -r requirements.txt
 playwright install chromium
+python -m agents.image_text setup   # نماذج قراءة النص في الصورة (~100 MB) مرة واحدة
 copy .env.example .env          # then put your own keys in .env
-streamlit run app.py
+python -m web.app              # الواجهة الجديدة (Flask) على http://127.0.0.1:8600
+streamlit run app.py           # الواجهة القديمة (Streamlit) ما زالت متاحة
 ```
 
 ### المفاتيح · Keys (`.env`)

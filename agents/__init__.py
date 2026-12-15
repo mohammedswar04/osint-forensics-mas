@@ -32,7 +32,7 @@ from pydantic import BaseModel, ValidationError
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from config import LLMRouter, get_router, get_settings
+from config import LLMRouter, Tier, get_router, get_settings
 
 if TYPE_CHECKING:
     from core.cache_manager import ForensicCacheManager
@@ -114,6 +114,8 @@ def invoke_structured(
     model: Type[ModelT],
     image_path: Optional[Path] = None,
     router: Optional[LLMRouter] = None,
+    *,
+    tier: Tier = "default",
 ) -> ModelT:
     """Ask for JSON matching ``model``; validate, and retry once with the validation error.
 
@@ -127,7 +129,7 @@ def invoke_structured(
         "Respond with exactly ONE JSON object and nothing else (no prose, no markdown). "
         f"It must validate against this JSON schema:\n{schema}"
     )
-    answer = active_router.invoke_with_fallback(full_prompt, image_path=image_path)
+    answer = active_router.invoke_with_fallback(full_prompt, image_path=image_path, tier=tier)
     try:
         return parse_model_json(model, answer)
     except (ValidationError, ValueError) as first_error:
@@ -138,7 +140,7 @@ def invoke_structured(
             f"Previous answer (truncated):\n{answer[:2000]}\n"
             "Return a corrected JSON object only."
         )
-        second_answer = active_router.invoke_with_fallback(retry_prompt, image_path=image_path)
+        second_answer = active_router.invoke_with_fallback(retry_prompt, image_path=image_path, tier=tier)
         try:
             return parse_model_json(model, second_answer)
         except (ValidationError, ValueError) as second_error:
@@ -184,7 +186,7 @@ def injection_evidence(source: str, texts: List[str]) -> List[str]:
 
 
 def failed_report(agent: str, exc: BaseException) -> Dict[str, Any]:
-    """Report returned by an agent that could not run; the judge treats it as missing evidence."""
+    """Report returned by an agent that could not run; the decision treats it as missing evidence."""
     return {
         "status": "failed",
         "agent": agent,

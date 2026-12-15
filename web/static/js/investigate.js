@@ -1,0 +1,61 @@
+/* Investigate page: switch between URL, upload and saved cases; drag and drop an image. */
+(function () {
+  "use strict";
+  var bench = document.querySelector(".workbench");
+  if (!bench) return;
+  var tabs = bench.querySelectorAll(".modes [data-mode]");
+  var panels = bench.querySelectorAll("[data-panel]");
+  var modeInput = bench.querySelector('input[name="mode"]');
+  var motion = !!window.gsap && !window.motionReduced;
+
+  function show(mode, animate) {
+    bench.dataset.modeCurrent = mode;
+    tabs.forEach(function (tab) { tab.setAttribute("aria-selected", String(tab.dataset.mode === mode)); });
+    if (modeInput && mode !== "demo") modeInput.value = mode;
+    panels.forEach(function (panel) {
+      var visible = panel.dataset.panel.split(" ").indexOf(mode) !== -1;
+      panel.hidden = !visible;
+      if (visible && animate && motion) {
+        gsap.from(panel.children, { opacity: 0, y: 22, duration: 0.5, ease: "power3.out", stagger: 0.05 });
+      }
+    });
+    var url = new URL(window.location.href);
+    url.searchParams.set("mode", mode);
+    url.searchParams.delete("error");
+    history.replaceState(null, "", url);
+  }
+
+  tabs.forEach(function (tab) {
+    tab.addEventListener("click", function () { show(tab.dataset.mode, true); });
+    tab.addEventListener("keydown", function (event) {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      var list = Array.prototype.slice.call(tabs);
+      // In RTL, the left arrow moves to the next tab.
+      var step = event.key === "ArrowLeft" ? 1 : -1;
+      var next = list[(list.indexOf(tab) + step + list.length) % list.length];
+      next.focus();
+      show(next.dataset.mode, true);
+    });
+  });
+  var initial = Array.prototype.find.call(tabs, function (t) { return t.getAttribute("aria-selected") === "true"; });
+  show(initial ? initial.dataset.mode : "url", false);
+
+  var drop = bench.querySelector(".drop");
+  if (drop) {
+    var input = drop.querySelector('input[type="file"]');
+    var hint = drop.querySelector(".drop-hint");
+    ["dragenter", "dragover"].forEach(function (name) {
+      drop.addEventListener(name, function (event) { event.preventDefault(); drop.classList.add("over"); });
+    });
+    ["dragleave", "drop"].forEach(function (name) {
+      drop.addEventListener(name, function () { drop.classList.remove("over"); });
+    });
+    drop.addEventListener("drop", function (event) {
+      event.preventDefault();
+      if (event.dataTransfer.files.length) { input.files = event.dataTransfer.files; input.dispatchEvent(new Event("change")); }
+    });
+    input.addEventListener("change", function () {
+      if (input.files.length) hint.textContent = "الصورة المختارة: " + input.files[0].name;
+    });
+  }
+})();

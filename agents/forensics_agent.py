@@ -20,13 +20,15 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
 from agents import failed_report, invoke_structured
-from config import get_settings
+from config import PROJECT_ROOT, get_settings
 from core.state import InvestigationState
 
 logger = logging.getLogger(__name__)
 
 AI_DETECTOR_MODEL = os.getenv("AI_DETECTOR_MODEL", "").strip() or "dima806/ai_vs_real_image_detection"
 AI_DETECTOR_ENABLED = os.getenv("AI_DETECTOR_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
+# Written by evaluation/calibrate_forensics.py from a labelled image set kept apart from the benchmark.
+CALIBRATION_PATH = PROJECT_ROOT / "evaluation" / "calibration.json"
 
 ELA_QUALITY = 90
 ELA_BLOCK = 16
@@ -363,18 +365,120 @@ def _vlm_ai_assessment(image_path: Path) -> Tuple[Optional[float], List[str], Op
     return result.ai_probability, result.artifacts, None
 
 
-def _combine(vit: Optional[float], spectral: float, vlm: Optional[float]) -> Tuple[float, str, float]:
-    """Return (ai_probability, method, confidence)."""
+def _ai_estimate(vit: Optional[float], vlm: Optional[float]) -> Tuple[Optional[float], str, float]:
+    """Return (ai_probability, method, confidence).
+
+    Only one source is reported, never a weighted blend: hand-picked weights between an
+    uncalibrated spectral heuristic and a classifier produce a number nobody can interpret.
+    The spectral score stays in the report as a separate, uncalibrated indicator.
+    """
     if vit is not None:
-        return 0.75 * vit + 0.25 * spectral, "0.75·ViT + 0.25·spectral", 0.6
+        return vit, f"ViT classifier ({AI_DETECTOR_MODEL})", 0.6 if load_calibration() else 0.45
     if vlm is not None:
-        return 0.7 * spectral + 0.3 * vlm, "0.7·spectral + 0.3·VLM (ViT unavailable)", 0.35
-    return spectral, "spectral only (ViT and VLM unavailable)", 0.2
+        return vlm, "vision-model estimate (ViT unavailable)", 0.3
+    return None, "no AI-generation estimate (ViT and vision model unavailable)", 0.0
 
 
-def _summary_ar(ela: Dict[str, Any], ai_probability: float, provenance: Dict[str, Any]) -> str:
+def load_calibration(path: Path = CALIBRATION_PATH) -> Optional[Dict[str, Any]]:
+    """Threshold from ``evaluation/calibrate_forensics.py`` for the current detector, if any."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if data.get("model") != AI_DETECTOR_MODEL or not isinstance(data.get("threshold"), (int, float)):
+        return None
+    return data
+
+
+# IJG standard luminance quantisation table (quality 50).
+_IJG_LUMA = (
+    16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56,
+    14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92,
+    49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
+)
+# Longest side each platform resizes to (standard and HD sends).
+_PLATFORM_SIDES: Dict[int, str] = {
+    1600: "واتساب",
+    2560: "واتساب أو تيليغرام (جودة عالية)",
+    1280: "تيليغرام",
+    2048: "فيسبوك",
+    960: "فيسبوك (نسخة مصغّرة)",
+    1080: "إنستغرام",
+    1200: "إكس",
+}
+PLATFORM_MAX_QUALITY = 88
+
+
+def estimate_jpeg_quality(table: List[int]) -> Optional[int]:
+    """IJG-equivalent quality (1-100) of a luminance quantisation table."""
+    if len(table) != 64:
+        return None
+    scale = 100.0 * sum(t / s for t, s in zip(sorted(table), sorted(_IJG_LUMA))) / 64.0
+    quality = (200.0 - scale) / 2.0 if scale <= 100.0 else 5000.0 / scale
+    return int(max(1, min(100, round(quality))))
+
+
+def platform_fingerprint(source: Path, raw_exif: Dict[str, Any]) -> Dict[str, Any]:
+    """Whether the file looks recompressed by a messaging platform (quality, size, no EXIF).
+
+    This only explains away weak signals (ELA noise, missing EXIF); it never accuses.
+    """
+    with Image.open(source) as opened:
+        fmt = opened.format or "unknown"
+        size = opened.size
+        tables = getattr(opened, "quantization", None) or {}
+    max_side = max(size)
+    quality = estimate_jpeg_quality(list(tables.get(0, []))) if fmt in {"JPEG", "MPO"} and tables else None
+    platform = _PLATFORM_SIDES.get(max_side)
+    recompressed = bool(
+        fmt in {"JPEG", "MPO"} and quality is not None and quality <= PLATFORM_MAX_QUALITY and not raw_exif.get("has_exif")
+    )
+    if recompressed:
+        note = f"ملف JPEG بجودة تقديرية {quality} وبلا بيانات وصفية" + (
+            f"، وأبعاده تطابق ما ترسله {platform}" if platform else ""
+        ) + "؛ هذا نمط إعادة الضغط في منصات التواصل، ويفسّر ضوضاء تحليل مستوى الخطأ."
+    else:
+        note = "لا يظهر نمط واضح لإعادة ضغط من منصة تواصل."
+    return {
+        "format": fmt,
+        "max_side": max_side,
+        "estimated_quality": quality,
+        "recompressed": recompressed,
+        "likely_platform_ar": platform if recompressed else None,
+        "note_ar": note,
+    }
+
+
+def _calibration_view(vit: Optional[float]) -> Dict[str, Any]:
+    calibration = load_calibration()
+    if calibration is None:
+        return {"available": False, "note_ar": "لم يُعاير المصنّف على صور مرجعية، فدرجته مؤشر خام."}
+    threshold = float(calibration["threshold"])
+    return {
+        "available": True,
+        "threshold": threshold,
+        "target_fpr": calibration.get("target_fpr"),
+        "fpr_on_real": calibration.get("fpr_on_real"),
+        "tpr_on_ai": calibration.get("tpr_on_ai"),
+        "n_real": calibration.get("n_real"),
+        "n_ai": calibration.get("n_ai"),
+        "above_threshold": None if vit is None else vit >= threshold,
+        "note_ar": (
+            f"عتبة معايرة {threshold:.2f} على {calibration.get('n_real')} صورة حقيقية و{calibration.get('n_ai')} "
+            f"صورة مولّدة: نسبة الإنذار الكاذب على الحقيقية {calibration.get('fpr_on_real', 0):.0%}، "
+            f"ونسبة كشف المولّدة {calibration.get('tpr_on_ai', 0):.0%}. عينة المعايرة صغيرة."
+        ),
+    }
+
+
+def _summary_ar(ela: Dict[str, Any], ai_probability: Optional[float], provenance: Dict[str, Any]) -> str:
+    estimate = (
+        f"احتمال التوليد بالذكاء الاصطناعي المقدّر: {ai_probability:.0%} (تقدير احتمالي)."
+        if ai_probability is not None
+        else "لا يتوفر تقدير لاحتمال التوليد بالذكاء الاصطناعي."
+    )
     parts = [
-        f"احتمال التوليد بالذكاء الاصطناعي المقدّر: {ai_probability:.0%} (تقدير احتمالي).",
+        estimate,
         f"مؤشر التلاعب من تحليل مستوى الخطأ: {ela['tampering_score']:.0%}"
         + ("" if ela["reliable"] else " (ضعيف الدلالة لأن الصورة ليست JPEG)")
         + ".",
@@ -408,9 +512,11 @@ def forensics_agent(state: InvestigationState) -> Dict[str, Any]:
         if vit_score is None:
             vlm_score, vlm_artifacts, vlm_error = _vlm_ai_assessment(clean_path)
 
-        ai_probability, method, confidence = _combine(vit_score, spectral["spectral_score"], vlm_score)
+        ai_probability, method, confidence = _ai_estimate(vit_score, vlm_score)
+        calibration = _calibration_view(vit_score)
         provenance = inspect_provenance(raw_exif, original_path)
         exif = inspect_exif(raw_exif)
+        platform = platform_fingerprint(original_path, raw_exif)
         if provenance["ai_generator_signatures"] or provenance["digital_source_type"]:
             confidence = max(confidence, 0.8)
 
@@ -429,11 +535,13 @@ def forensics_agent(state: InvestigationState) -> Dict[str, Any]:
                 "vlm_artifacts": vlm_artifacts,
                 "vlm_error": vlm_error,
                 "method": method,
+                "calibration": calibration,
             },
-            "ai_probability": round(float(ai_probability), 4),
+            "ai_probability": None if ai_probability is None else round(float(ai_probability), 4),
             "tampering_score": ela["tampering_score"],
             "provenance": provenance,
             "exif": exif,
+            "platform": platform,
             "confidence": confidence,
             "summary": _summary_ar(ela, ai_probability, provenance),
             "limitations_ar": (
@@ -442,7 +550,8 @@ def forensics_agent(state: InvestigationState) -> Dict[str, Any]:
             ),
         }
         evidence = [
-            f"forensics: ai_probability={report['ai_probability']:.2f} via {method}",
+            f"forensics: ai_probability={report['ai_probability']} via {method} "
+            f"(calibrated threshold: {calibration.get('threshold', 'none')})",
             f"forensics: ELA tampering_score={ela['tampering_score']:.2f} (reliable={ela['reliable']})",
         ]
         if provenance["ai_generator_signatures"]:

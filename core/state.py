@@ -1,7 +1,7 @@
 """Shared LangGraph state for a single investigation.
 
 Every node reads from and returns partial updates to ``InvestigationState``. Keys written by
-the three Stage 1 agents in the same superstep are disjoint, and the shared lists carry an
+the four Stage 1 agents in the same superstep are disjoint, and the shared lists carry an
 ``operator.add`` reducer so concurrent appends merge instead of raising
 ``InvalidUpdateError``.
 """
@@ -16,12 +16,13 @@ Language = Literal["ar", "en"]
 
 
 class Verdict(str, Enum):
-    """The only five values ``final_verdict["category"]`` may take."""
+    """The only six values ``final_verdict["category"]`` may take."""
 
     AUTHENTIC = "Authentic"
     OUT_OF_CONTEXT = "Out-of-Context"
     DIGITALLY_MANIPULATED = "Digitally Manipulated"
     AI_GENERATED = "AI-Generated"
+    FALSE_CLAIM = "False Claim"
     INCONCLUSIVE = "Inconclusive"
 
 
@@ -30,6 +31,7 @@ VERDICT_DISPLAY_AR: Dict[Verdict, str] = {
     Verdict.OUT_OF_CONTEXT: "مضللة (خارج السياق)",
     Verdict.DIGITALLY_MANIPULATED: "معدّلة رقمياً",
     Verdict.AI_GENERATED: "مفبركة بالذكاء الاصطناعي",
+    Verdict.FALSE_CLAIM: "خبر كاذب",
     Verdict.INCONCLUSIVE: "غير حاسمة",
 }
 
@@ -37,9 +39,16 @@ VERDICT_VALUES: tuple[str, ...] = tuple(v.value for v in Verdict)
 
 # Version of the analysis logic. Cached investigations are served only when they were
 # produced by the same version, so a verdict computed before a fix is never shown again.
-# Bump it whenever agents, routing or court rules change how a verdict is reached.
+# Bump it whenever agents, routing or decision rules change how a verdict is reached.
 # 2 = situation analysis before any check (2026-12-07).
-PIPELINE_VERSION = "2"
+# 3 = no check skipped on an uncertain classification; user can set the image role (2026-12-12).
+# 4 = textual claim verification agent (2026-12-12).
+# 5 = court model + temperature 0, single-source AI estimate with calibration (2026-12-12).
+# 6 = competing-hypotheses matrix with fixed rules, red team, wider free OSINT (2026-12-12).
+# 7 = sixth verdict False Claim: a refuted text is its own hypothesis, not Out-of-Context (2026-12-14).
+# 8 = geo/weather agent removed, facts-only text, AllSides outlet bias, fixed weighted risk (2026-12-14).
+# 9 = updated pages (galleries, roundups) no longer date an image in OSINT (2026-12-14).
+PIPELINE_VERSION = "9"
 
 
 class FinalVerdict(TypedDict):
@@ -73,17 +82,24 @@ class InvestigationState(TypedDict, total=False):
     # Situation analysis (context_agent): what kind of post this is, what the image is
     # claimed to show, and which checks apply. Written once, before the parallel agents.
     case_context: Dict[str, Any]
+    # Image role chosen by the user in the form ("documentary", "identification",
+    # "illustrative"); None lets the situation analysis decide.
+    user_image_role: Optional[str]
+    # URLs whose findings must be ignored: a benchmark case's own fact-check, so the
+    # evaluation cannot be answered by finding its source (see evaluation/README.md).
+    excluded_sources: List[str]
 
     # Parallel agent outputs (one key per agent, never shared). A report with
     # status "skipped" means the situation analysis judged that check irrelevant.
     forensics_report: Dict[str, Any]
     osint_report: Dict[str, Any]
-    geochrono_report: Dict[str, Any]
+    claim_report: Dict[str, Any]
 
-    # Courtroom debate outputs
-    prosecutor_argument: str
-    initial_verdict_guess: str
-    defender_argument: str
+    # Decision stage: evidence items, the red team's challenges and the hypothesis matrix
+    # (see evaluation/EVIDENCE_RULES.md). Written sequentially after the parallel agents.
+    evidence_items: List[Dict[str, Any]]
+    red_team_challenges: List[Dict[str, Any]]
+    decision: Dict[str, Any]
     final_verdict: Dict[str, Any]
 
     # Additional keys required by the project rules (see design.md, section 3.5)
@@ -117,7 +133,7 @@ def make_final_verdict(
 ) -> FinalVerdict:
     """Build a validated ``final_verdict`` dictionary.
 
-    Raises ``ValueError`` when the category is not one of the five verdicts, the risk score
+    Raises ``ValueError`` when the category is not one of the six verdicts, the risk score
     is outside 0-100, the confidence is outside 0.0-1.0, or the report is empty.
     """
     verdict = validate_verdict_category(category)
@@ -166,10 +182,10 @@ def new_investigation_state(
         case_context={},
         forensics_report={},
         osint_report={},
-        geochrono_report={},
-        prosecutor_argument="",
-        initial_verdict_guess="",
-        defender_argument="",
+        claim_report={},
+        evidence_items=[],
+        red_team_challenges=[],
+        decision={},
         final_verdict={},
         original_image_path=original_image_path,
         source_metadata=dict(source_metadata or {}),

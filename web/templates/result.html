@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% set v = ctx.verdict %}{% set m = ctx.matrix %}{% set c = ctx.context %}
+{% block title %}الحكم: {{ v.label_ar }}{% endblock %}
+{% block content %}
+<section class="verdict" aria-label="الحكم">
+  <div class="verdict-meta">
+    {% if ctx.case.from_cache %}<span class="tag">من الذاكرة المؤقتة</span>{% endif %}
+    {% if ctx.case.is_demo %}<span class="tag">حالة توضيحية</span>{% endif %}
+    {% if v.changed_by_red_team %}<span class="tag">غيّره الفريق الأحمر من «{{ v.initial_guess_ar }}»</span>{% endif %}
+  </div>
+  <h1 class="verdict-word split">{{ v.label_ar | words }}</h1>
+  <p class="verdict-why">{{ m.reason or "" }}</p>
+  <div class="dials">
+    <div class="dial"><b class="dial-num" data-count="{{ v.risk_pct }}">{{ v.risk_pct }}%</b><span>نسبة الخطورة</span></div>
+    <div class="dial"><b class="dial-num" data-count="{{ v.confidence_pct }}">{{ v.confidence_pct }}%</b><span>درجة الثقة في الحكم</span></div>
+  </div>
+  <blockquote class="claim">
+    <p>{{ ctx.case.claim }}</p>
+    {% if ctx.case.source_url %}<cite><a href="{{ ctx.case.source_url | safe_url }}" target="_blank" rel="noopener noreferrer" dir="ltr">{{ ctx.case.source_url }}</a></cite>{% endif %}
+  </blockquote>
+</section>
+
+{% if m.questions %}
+<section class="answers" aria-label="الأسئلة الثلاثة">
+  <h2 class="sec-title split">{{ "الأسئلة الثلاثة" | words }}</h2>
+  <ol class="answer-list">
+    {% for q in m.questions %}
+    <li class="answer" data-answer-tone="{{ q.tone }}">
+      <span class="answer-q">{{ q.title }}</span>
+      <b class="answer-a">{{ q.answer }}</b>
+      {% if q.basis %}<span class="answer-basis">{{ q.basis }}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+{% if m.risk and m.risk.present %}
+<section class="risk" aria-label="كيف حُسبت نسبة الخطورة">
+  <h2 class="sec-title split">{{ "كيف حُسبت نسبة الخطورة" | words }}</h2>
+  <p class="formula">النسبة = ١٠٠ × مجموع (الوزن × الدرجة) ÷ مجموع أوزان المحاور المفحوصة</p>
+  <div class="risk-rows">
+    {% for row in m.risk.rows %}
+    <div class="risk-row{% if not row.included %} out{% endif %}">
+      <span class="risk-title">{{ row.title }}</span>
+      <span class="risk-weight">الوزن {{ row.weight_pct }}%{% if row.included and row.effective_pct != row.weight_pct %} ← {{ row.effective_pct }}%{% endif %}</span>
+      <span class="risk-track" aria-hidden="true"><span class="risk-fill" style="--w: {{ (row.score | float * 100) if row.included else 0 }}%"></span></span>
+      <b class="risk-contrib">{{ row.contribution }}</b>
+      <span class="risk-basis">{{ row.basis }}</span>
+    </div>
+    {% endfor %}
+    <div class="risk-row total"><span class="risk-title">المجموع</span><b class="risk-contrib">{{ m.risk.total }}</b></div>
+  </div>
+</section>
+{% endif %}
+
+{% if c.present %}
+<section class="situation" aria-label="تحليل الموقف">
+  <h2 class="sec-title split">{{ "قراءة المنشور قبل الفحص" | words }}</h2>
+  <div class="situation-grid">
+    <div>
+      <p class="tags"><span class="tag">{{ c.claim_type_ar }}</span><span class="tag">الصورة {{ c.image_role_short_ar }}</span><span class="tag">{{ "عمر الصورة مهم" if c.time_sensitive else "عمر الصورة غير مهم" }}</span>{% if c.harm_high %}<span class="tag warn">الاتهام الخاطئ مكلف هنا</span>{% endif %}</p>
+      {% if c.summary %}<p>{{ c.summary }}</p>{% endif %}
+      {% if c.facts %}
+      <h3>الحقائق كما بقيت بعد حذف الإثارة</h3>
+      <ul class="facts">{% for f in c.facts %}<li>{{ f }}</li>{% endfor %}</ul>
+      {% endif %}
+    </div>
+    <div>
+      {% if c.key_questions %}<h3>ما يحسم القضية</h3><ul class="plain">{% for q in c.key_questions %}<li>{{ q }}</li>{% endfor %}</ul>{% endif %}
+      {% if c.expectations %}<h3>طبيعي في هذا النوع ولا يُحسب ضده</h3><ul class="plain">{% for e in c.expectations %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<section class="evidence" aria-label="الأدلة">
+  <h2 class="sec-title split">{{ "الأدلة" | words }}</h2>
+  <div class="tabs" role="tablist" aria-label="أقسام الأدلة">
+    <button role="tab" type="button" aria-selected="true" aria-controls="t-matrix" id="b-matrix">المصفوفة</button>
+    <button role="tab" type="button" aria-selected="false" aria-controls="t-image" id="b-image">الصورة</button>
+    <button role="tab" type="button" aria-selected="false" aria-controls="t-sources" id="b-sources">المصادر</button>
+    <button role="tab" type="button" aria-selected="false" aria-controls="t-text" id="b-text">النص</button>
+  </div>
+
+  <div class="tabpanel" role="tabpanel" id="t-matrix" aria-labelledby="b-matrix">
+    {% if m.present and m.rows %}
+    <div class="table-wrap">
+      <table class="matrix">
+        <thead><tr><th scope="col">الدليل</th><th scope="col">القوة</th>{% for h in m.hypotheses_ar %}<th scope="col">{{ h }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for row in m.rows %}
+          <tr>
+            <td><span class="eid" dir="ltr">{{ row.id }}</span> {{ row.statement }}
+              {% for u in row.urls[:2] %}{% if u | safe_url %} <a href="{{ u | safe_url }}" target="_blank" rel="noopener noreferrer" aria-label="المصدر">↗</a>{% endif %}{% endfor %}
+              {% if row.downgraded_by %}<small>خُفّض استناداً إلى {{ row.downgraded_by }}: {{ row.challenge }}</small>{% endif %}
+              {% if row.bias_note %}<small>{{ row.bias_note }}</small>{% endif %}
+              <small class="src">{{ row.source_ar }}</small>
+            </td>
+            <td>{{ row.strength_ar }}</td>
+            {% for s in row.stances %}<td class="st" data-s="{{ s }}">{{ s }}</td>{% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot><tr><th scope="row" colspan="2">درجة التناقض (الأقل يتصدر)</th>{% for sc in m.scores %}<td class="st"><b>{{ sc }}</b></td>{% endfor %}</tr></tfoot>
+      </table>
+    </div>
+    <p class="note">✔ يتسق مع الفرضية، ✘ يناقضها، · محايد. القوة من جدول ثابت، والحكم يُحسب من المصفوفة لا من نموذج لغوي.</p>
+    {% elif m.present %}
+    <p>لم تُنتج الفحوص أي دليل، فالحكم «غير حاسمة».</p>
+    {% else %}
+    <p>هذه القضية محفوظة قبل اعتماد مصفوفة الأدلة.</p>
+    {% endif %}
+    {% if m.challenges %}
+    <h3>اعتراضات الفريق الأحمر</h3>
+    <ul class="plain">{% for ch in m.challenges %}<li><b dir="ltr">{{ ch.item_id }}</b>: {{ ch.alternative }} <em>{{ "قُبل وخُفّض الدليل" if ch.accepted else "سُجّل دون أثر" }}</em></li>{% endfor %}</ul>
+    {% endif %}
+  </div>
+
+  <div class="tabpanel" role="tabpanel" id="t-image" aria-labelledby="b-image" hidden>
+    {% set f = ctx.forensics %}
+    {% if f.status == "skipped" %}<p>لم يُشغَّل فحص الصورة: {{ f.skip_reason }}</p>{% else %}
+    {% if ctx.images.original_uri %}
+    <div class="compare" style="--pos: 50%">
+      <img src="{{ ctx.images.original_uri }}" alt="الصورة كما وصلت">
+      {% if ctx.images.ela_uri %}<img class="compare-top" src="{{ ctx.images.ela_uri }}" alt="خريطة تحليل مستوى الخطأ">
+      <input class="compare-range" type="range" min="0" max="100" value="50" aria-label="حرّك للمقارنة بين الصورة وخريطة تحليل مستوى الخطأ">{% endif %}
+    </div>
+    {% else %}<p class="note">هذه القضية محفوظة دون ملف الصورة، فتظهر نتائج الفحص فقط.</p>{% endif %}
+    <div class="figures">
+      <div><b>{{ f.ai_probability_pct if f.ai_probability_pct is not none else "—" }}{% if f.ai_probability_pct is not none %}%{% endif %}</b><span>احتمال التوليد بالذكاء الاصطناعي</span></div>
+      <div><b>{{ f.tampering_pct if f.tampering_pct is not none else "—" }}{% if f.tampering_pct is not none %}%{% endif %}</b><span>مؤشر التلاعب من تحليل مستوى الخطأ</span></div>
+    </div>
+    <p class="note">تقديرات احتمالية؛ القيم بين 30% و70% ضعيفة الدلالة.{% if f.calibration_note %} {{ f.calibration_note }}{% endif %}</p>
+    {% for title, text in [("تحليل مستوى الخطأ", f.ela_note), ("الطيف الترددي", f.spectral_note), ("الخلاصة", f.summary)] %}{% if text %}<p><b>{{ title }}:</b> {{ text }}</p>{% endif %}{% endfor %}
+    {% if f.signatures %}<p class="alert">تواقيع أدوات توليد في الملف: {{ f.signatures | join("، ") }}</p>{% endif %}
+    {% endif %}
+  </div>
+
+  <div class="tabpanel" role="tabpanel" id="t-sources" aria-labelledby="b-sources" hidden>
+    {% set o = ctx.osint %}
+    {% if o.status == "skipped" %}<p>لم يُشغَّل البحث في المصادر المفتوحة: {{ o.skip_reason }}</p>{% else %}
+    <div class="figures">
+      <div><b dir="ltr">{{ o.earliest_date or "غير معروف" }}</b><span>أقدم ظهور مؤكد للصورة</span></div>
+      <div><b dir="ltr">{{ o.claimed_date or "غير محدد" }}</b><span>تاريخ الحدث كما يزعمه المنشور</span></div>
+    </div>
+    {% if o.sources %}
+    <ul class="sources">
+      {% for s in o.sources %}
+      <li><a href="{{ s.url | safe_url }}" target="_blank" rel="noopener noreferrer">{{ s.title or s.url }}</a>
+        <span>أقدم تاريخ: <bdi>{{ s.date or "—" }}</bdi>. القصة: {{ s.story_ar or "غير محدد" }}.</span>
+        {% if s.story_reason %}<small>{{ s.story_reason }}</small>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% else %}<p>لم يُعثر على نسخة مؤكدة للصورة. هذا يعني «غير معروف»، لا «غير معاد تدويرها».</p>{% endif %}
+    {% if ctx.reverse_links.links %}<p class="note">ابحث بنفسك عكسياً (لا تدخل النتائج في الحكم):
+      {% for l in ctx.reverse_links.links %}<a href="{{ l.url | safe_url }}" target="_blank" rel="noopener noreferrer">{{ l.name }}</a>{% if not loop.last %}، {% endif %}{% endfor %}</p>{% endif %}
+    {% if o.summary %}<p><b>الخلاصة:</b> {{ o.summary }}</p>{% endif %}
+    {% endif %}
+  </div>
+
+  <div class="tabpanel" role="tabpanel" id="t-text" aria-labelledby="b-text" hidden>
+    {% set cl = ctx.claim %}
+    {% if cl.status == "completed" %}
+    <p><b>النتيجة العامة:</b> {{ cl.overall_ar }}</p>
+    {% if m.source_bias and m.source_bias.rated %}<p class="note">الجهة الناشرة: {{ m.source_bias.outlet }}، تصنيفها في AllSides: {{ m.source_bias.rating_ar }}.</p>
+    {% elif m.source_bias %}<p class="note">الجهة الناشرة غير مصنّفة في AllSides، فلا يدخل تحيّزها في الحساب.</p>{% endif %}
+    <ul class="statements">
+      {% for item in cl.claims %}
+      <li><b>«{{ item.statement }}»</b> <span class="tag">{{ item.status_ar }}</span>
+        <p>{{ item.explanation }}</p>
+        {% for src in item.sources %}<small>{{ src.stance_ar }}: <a href="{{ src.url | safe_url }}" target="_blank" rel="noopener noreferrer">{{ src.title or src.url }}</a>{% if src.publisher %} ({{ src.publisher }}){% endif %}</small>{% endfor %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% elif cl.status == "skipped" %}<p>لم يُشغَّل التحقق من النص: {{ cl.skip_reason }}</p>
+    {% else %}<p>لم يُسجَّل تحقق من النص لهذه القضية.</p>{% endif %}
+  </div>
+</section>
+
+<section class="report" aria-label="التقرير">
+  <h2 class="sec-title split">{{ "التقرير" | words }}</h2>
+  <div class="report-body">{% for p in v.report_paragraphs %}<p>{{ p }}</p>{% endfor %}</div>
+  <div class="actions">
+    <a class="btn primary" href="{{ url_for('report', job_id=job_id) }}" data-no-transition>تنزيل التقرير</a>
+    <a class="btn ghost" href="{{ url_for('investigate') }}" data-tone-next="signal">تحقّق من خبر آخر</a>
+  </div>
+  {% if ctx.errors %}<details class="more"><summary>ملاحظات تقنية ({{ ctx.errors | length }})</summary><ul class="plain" dir="ltr">{% for e in ctx.errors %}<li>{{ e }}</li>{% endfor %}</ul></details>{% endif %}
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/result.js') }}"></script>{% endblock %}

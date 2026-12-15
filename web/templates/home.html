@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}تحقّق | هل يصدق هذا الخبر؟{% endblock %}
+{% block content %}
+<section class="hero" data-section-tone="cobalt">
+  <div class="hero-copy">
+    <h1 class="giant split">{{ "هل يصدق هذا الخبر؟" | words }}</h1>
+    <p class="lede">ألصق رابط منشور أو ارفع صورته مع نصه. يقرأ النظام الحقائق دون كلمات الإثارة، ويفحص الصورة، ويبحث عن نسخها السابقة، ثم يعطيك حكماً ونسبة خطورة تعرف كيف حُسبت.</p>
+    <div class="actions">
+      <a class="btn primary" href="{{ url_for('investigate') }}" data-tone-next="signal">ابدأ التحقق</a>
+      <a class="btn ghost" href="{{ url_for('investigate', mode='demo') }}" data-tone-next="signal">جرّب قضية محفوظة</a>
+    </div>
+  </div>
+
+  <figure class="post" aria-label="منشور يجري فحصه">
+    <div class="post-head">
+      <span class="avatar" aria-hidden="true"></span>
+      <span class="post-who">حساب إخباري<br><small>منذ ٣ دقائق</small></span>
+    </div>
+    <p class="post-text"><span class="noise">🔴 عاجل!!! شاهد قبل الحذف:</span> حريق ضخم في مصفاة النفط الآن وسط أمطار غزيرة <span class="noise">#انشر</span></p>
+    <div class="post-img" aria-hidden="true">
+      <svg viewBox="0 0 320 180" preserveAspectRatio="none">
+        <rect width="320" height="180" class="sky"/>
+        <path class="smoke" d="M70 120 C60 80 110 70 100 40 C140 60 130 90 160 70 C170 100 200 90 190 120 Z"/>
+        <path class="plant" d="M30 180 V130 H60 V105 H75 V130 H120 V95 H132 V130 H190 V115 H230 V180 Z"/>
+        <path class="flame" d="M150 128 C140 110 156 100 152 86 C168 100 176 112 166 128 Z"/>
+      </svg>
+      <span class="scan" aria-hidden="true"></span>
+    </div>
+    <ul class="stamps" aria-label="نتيجة الفحوص الثلاثة">
+      <li class="stamp ok">النص<br>تؤيده المصادر</li>
+      <li class="stamp ok">الصورة<br>لا توليد</li>
+      <li class="stamp bad">السياق<br>صورة من 2018</li>
+    </ul>
+  </figure>
+  <p class="scroll-cue" aria-hidden="true">مرّر للأسفل</p>
+</section>
+
+<section class="questions" aria-label="الأسئلة الثلاثة">
+  <div class="q-stage">
+    <article class="q" data-section-tone="signal">
+      <span class="q-num">١ من ٣</span>
+      <h2 class="q-title split">{{ "هل نص الخبر صحيح؟" | words }}</h2>
+      <p>يحذف الكلمات المثيرة ويُبقي الحقائق: من، ماذا، أين، متى. ثم يطابق كل حقيقة بمواقع تدقيق الحقائق والأخبار، ولا يقول «كاذب» دون مصدر ينفيه.</p>
+    </article>
+    <article class="q" data-section-tone="synthetic">
+      <span class="q-num">٢ من ٣</span>
+      <h2 class="q-title split">{{ "هل الصورة مولّدة أو معدّلة؟" | words }}</h2>
+      <p>تحليل مستوى الخطأ، والطيف الترددي، ومصنّف للصور المولّدة، وبيانات الاعتماد. ضغط واتساب وفيسبوك لا يُحسب تلاعباً.</p>
+    </article>
+    <article class="q" data-section-tone="context">
+      <span class="q-num">٣ من ٣</span>
+      <h2 class="q-title split">{{ "هل الصورة تخص هذا الخبر؟" | words }}</h2>
+      <p>يبحث عن الصورة نفسها منشورة قبل الحدث أو مع قصة أخرى. معظم الأخبار الكاذبة صورة حقيقية قديمة بعنوان جديد.</p>
+    </article>
+  </div>
+</section>
+
+<section class="pipeline" aria-label="مراحل التحقق">
+  <div class="track">
+    <h2 class="track-title">من المنشور إلى الحكم</h2>
+    <ol class="stages">
+      <li><b>تحليل الموقف</b><span>ما نوع المنشور؟ نداء مفقود، خبر عاجل، نعي؟ الصورة القديمة طبيعية في النداء ومريبة في الخبر العاجل.</span></li>
+      <li><b>ثلاثة فحوص معاً</b><span>الصورة، والمصادر المفتوحة، وحقائق النص تعمل في وقت واحد، وكل فحص يكتب أدلته.</span></li>
+      <li><b>الفريق الأحمر</b><span>يبحث عن تفسير بريء لكل دليل اتهام، ولا يُضعفه إلا بدليل آخر يسنده.</span></li>
+      <li><b>مصفوفة الأدلة</b><span>كل دليل يُقابَل بست فرضيات، وقواعد ثابتة تحسب الحكم، لا نموذج لغوي.</span></li>
+      <li><b>التقرير</b><span>تقرير عربي يجيب عن الأسئلة الثلاثة ويذكر حدود كل دليل.</span></li>
+    </ol>
+  </div>
+</section>
+
+<section class="weights" data-section-tone="lime" aria-label="أوزان نسبة الخطورة">
+  <h2 class="split">{{ "نسبة الخطورة بأوزان معلنة" | words }}</h2>
+  <p class="lede">المعادلة نفسها لكل خبر. المحور الذي لم يُفحص يُستبعد وتتوزع الأوزان على الباقي.</p>
+  <ul class="bars">
+    {% for key, weight, title in axes %}
+    <li><span class="bar-label">{{ title }}</span><span class="bar"><span class="bar-fill" style="--w: {{ (weight * 100) | int }}%"></span></span><b class="bar-num" data-count="{{ (weight * 100) | int }}">{{ (weight * 100) | int }}%</b></li>
+    {% endfor %}
+  </ul>
+  <a class="link-more" href="{{ url_for('method') }}" data-tone-next="lime">كيف تُحسب كل درجة</a>
+</section>
+
+<section class="closer" aria-label="ابدأ">
+  <div class="marquee" aria-hidden="true"><span>تحقّق قبل أن تنشر ● تحقّق قبل أن تنشر ● تحقّق قبل أن تنشر ● </span><span>تحقّق قبل أن تنشر ● تحقّق قبل أن تنشر ● تحقّق قبل أن تنشر ● </span></div>
+  <a class="btn primary big" href="{{ url_for('investigate') }}" data-tone-next="signal">تحقّق من خبر الآن</a>
+</section>
+{% endblock %}
