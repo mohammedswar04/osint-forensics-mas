@@ -18,7 +18,7 @@ if (-not $Codespace) {
 $url = "https://$Codespace-8501.app.github.dev"
 
 function Get-Health {
-    try { return (Invoke-WebRequest -Uri "$url/_stcore/health" -TimeoutSec 15 -MaximumRedirection 0 -UseBasicParsing).StatusCode }
+    try { return (Invoke-WebRequest -Uri "$url/method" -TimeoutSec 15 -MaximumRedirection 0 -UseBasicParsing).StatusCode }
     catch { if ($_.Exception.Response) { return [int]$_.Exception.Response.StatusCode } else { return 0 } }
 }
 
@@ -40,10 +40,10 @@ switch ($Action) {
         Write-Host "app health: $(Get-Health)  ($url)"
     }
     "start" {
-        Write-Host "Starting $Codespace (the app launches itself; this takes 1-3 minutes)..."
+        Write-Host "Starting $Codespace (the app launches itself; this takes 1-4 minutes)..."
         & $gh codespace ssh -c $Codespace -- true | Out-Null
         & $gh codespace ports visibility 8501:public -c $Codespace | Out-Null
-        for ($i = 0; $i -lt 40; $i++) {
+        for ($i = 0; $i -lt 60; $i++) {
             if ((Get-Health) -eq 200) { Write-Host "Ready: $url"; return }
             Start-Sleep -Seconds 5
         }

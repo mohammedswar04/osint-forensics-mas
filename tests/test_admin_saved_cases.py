@@ -147,3 +147,27 @@ def test_cross_site_post_is_refused(client, manager, tmp_path, monkeypatch):
     _store(manager, tmp_path, "run1", "خبر")
     response = client.post("/admin/delete/run1", headers={"Origin": "https://evil.example"})
     assert response.status_code == 403 and manager.load_record("run1") is not None
+
+
+def test_proxied_requests_are_never_local_admin(client, manager, monkeypatch):
+    """Codespaces forwards visitors from 127.0.0.1; the proxy headers must keep them out."""
+    monkeypatch.setattr(web_app, "ADMIN_CODE", "")
+    headers = {"X-Forwarded-For": "198.51.100.7", "X-Forwarded-Host": "app-8501.app.github.dev"}
+    assert client.get("/admin", headers=headers).status_code == 403
+    assert client.post("/admin/delete/x", headers=headers).status_code == 403
+
+
+def test_admin_post_through_the_proxy_with_a_code(client, manager, tmp_path, monkeypatch):
+    monkeypatch.setattr(web_app, "ADMIN_CODE", "s3cret")
+    _store(manager, tmp_path, "run1", "خبر")
+    host = "app-8501.app.github.dev"
+    headers = {"X-Forwarded-For": "198.51.100.7", "X-Forwarded-Host": host, "Origin": f"https://{host}"}
+    client.post("/admin", data={"admin_code": "s3cret"}, headers=headers)
+    assert client.post("/admin/save/run1", data={"title": "t"}, headers=headers).status_code == 302
+    assert manager.list_saved_cases()[0]["saved_title"] == "t"
+
+
+def test_language_switch_returns_to_the_page_behind_the_proxy(client):
+    host = "app-8501.app.github.dev"
+    response = client.get("/lang/en", headers={"X-Forwarded-Host": host, "Referer": f"https://{host}/method"})
+    assert response.headers["Location"].endswith("/method")

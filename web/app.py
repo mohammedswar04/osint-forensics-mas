@@ -37,6 +37,9 @@ ACCESS_CODE = os.getenv("APP_ACCESS_CODE", "").strip()
 # without it, it opens only to requests from this machine.
 ADMIN_CODE = os.getenv("ADMIN_CODE", "").strip()
 LOCAL_ADDRESSES = {"127.0.0.1", "::1", "localhost"}
+# A reverse proxy (GitHub Codespaces port forwarding) connects from 127.0.0.1 too; these headers
+# show the request came from outside, so it is never treated as local.
+PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Forwarded")
 UPLOAD_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
 IMAGE_ROLES: Dict[str, str] = {
     "": "يحدده تحليل الموقف",
@@ -76,13 +79,23 @@ def admin_granted() -> bool:
     if ADMIN_CODE:
         entered = str(session.get("admin_code") or "")
         return hmac.compare_digest(entered.encode("utf-8"), ADMIN_CODE.encode("utf-8"))
-    return (request.remote_addr or "") in LOCAL_ADDRESSES
+    proxied = any(request.headers.get(h) for h in PROXY_HEADERS)
+    return not proxied and (request.remote_addr or "") in LOCAL_ADDRESSES
+
+
+def _site_hosts() -> set[str]:
+    """This site's host, and the public host a reverse proxy reports for it."""
+    hosts = {request.host}
+    forwarded = (request.headers.get("X-Forwarded-Host") or "").split(",")[0].strip()
+    if forwarded:
+        hosts.add(forwarded)
+    return hosts
 
 
 def _same_origin() -> bool:
     """State-changing admin requests must come from this site's own pages."""
     origin = request.headers.get("Origin") or request.headers.get("Referer") or ""
-    return not origin or urlparse(origin).netloc == request.host
+    return not origin or urlparse(origin).netloc in _site_hosts()
 
 
 @app.template_filter("safe_url")
@@ -131,7 +144,7 @@ def set_language(code: str) -> Any:
     """Switch the interface language and go back to the same page (same site only)."""
     target = request.referrer or ""
     parsed = urlparse(target)
-    back = parsed.path + (f"?{parsed.query}" if parsed.query else "") if parsed.netloc == request.host else url_for("home")
+    back = parsed.path + (f"?{parsed.query}" if parsed.query else "") if parsed.netloc in _site_hosts() else url_for("home")
     response = make_response(redirect(back or url_for("home")))
     if code in i18n.LANGS:
         response.set_cookie(i18n.COOKIE, code, max_age=365 * 24 * 3600, samesite="Lax")

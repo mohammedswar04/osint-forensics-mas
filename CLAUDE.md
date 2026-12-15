@@ -118,12 +118,14 @@ Git Bash, which otherwise rewrites `/paths`; `.devcontainer/codespace.ps1` wraps
 gh codespace stop  -c osint-app-7vqpqxgx976jhwqwx
 gh codespace ssh   -c osint-app-7vqpqxgx976jhwqwx -- true          # wake it; postStart relaunches the app
 gh codespace ports visibility 8501:public -c osint-app-7vqpqxgx976jhwqwx
-gh codespace ssh   -c osint-app-7vqpqxgx976jhwqwx -- tail -50 /tmp/streamlit.log
+gh codespace ssh   -c osint-app-7vqpqxgx976jhwqwx -- tail -50 /tmp/app.log
 ```
 
 To deploy a code change to the codespace: push to `main`, then in the codespace
-`git pull --ff-only && setsid bash .devcontainer/start.sh`. `start.sh` runs the Streamlit UI on
-port 8501; the Flask UI is not deployed there yet.
+`git pull --ff-only && setsid bash .devcontainer/start.sh`. `start.sh` runs the Flask UI on
+port 8501 (log `/tmp/app.log`); `APP_UI=streamlit` runs the Streamlit UI instead. Behind the
+Codespaces proxy every visitor connects from 127.0.0.1, so admin access refuses requests with
+proxy headers unless `ADMIN_CODE` is set and entered.
 
 ## Repository, deployment and secrets
 
@@ -385,7 +387,6 @@ Still to do:
   old court design (no evidence matrix; the UI shows a "legacy" note). In the Flask UI they
   give way to real runs the owner saves from `/admin`; the Streamlit UI still shows them.
 - WeasyPrint needs GTK on Windows; without it the report is exported as HTML.
-- The codespace still runs the Streamlit UI; deploying the Flask UI there is not done.
 
 Known facts and limits:
 - ViT calibration (`evaluation/calibration.json`): threshold 0.979 at FPR 0.05 gives TPR

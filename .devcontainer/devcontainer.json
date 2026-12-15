@@ -30,6 +30,9 @@
     },
     "APP_ACCESS_CODE": {
       "description": "Code visitors must enter to run live analysis (protects the free API quota). Demo mode needs no code."
+    },
+    "ADMIN_CODE": {
+      "description": "Code for the admin dashboard (/admin). Without it the dashboard is closed on the public link."
     }
   },
   "customizations": {
