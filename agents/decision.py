@@ -149,6 +149,7 @@ QUESTION_AGENTS: Dict[str, Tuple[str, ...]] = {
 ANSWER_AR: Dict[str, str] = {
     # text
     "refuted": "تنفيه المصادر",
+    "old_story": "قصة قديمة أُعيد نشرها على أنها جديدة",
     "supported": "تؤيده المصادر",
     "unverified": "لم يُعثر على مصادر تؤكده أو تنفيه",
     # image_synthetic
@@ -163,6 +164,7 @@ ANSWER_AR: Dict[str, str] = {
     # shared
     "disputed": "الأدلة متعارضة",
     "not_checked": "لم يُفحص (الفحص لم يكتمل أو غير ذي صلة)",
+    "not_requested": "لم يُطلب فحص الصورة",
 }
 _STRENGTH_ORDER = {"weak": 1, "moderate": 2, "strong": 3}
 
@@ -176,7 +178,13 @@ def _agents_ran(state: InvestigationState, keys: Tuple[str, ...]) -> bool:
 
 
 def three_questions(items: List[EvidenceItem], state: InvestigationState) -> Dict[str, Dict[str, Any]]:
-    """Answer the three questions about the post from the evidence matrix."""
+    """Answer the three questions about the post from the evidence matrix.
+
+    Text OSINT items (source ``osint_text``) answer question 1 only: an old story re-shared as new
+    is about the text, not the image. Without the image check both image questions are
+    ``not_requested`` and drop out of the risk score.
+    """
+    image_check = bool(state.get("image_check", True))
 
     def answer(question: str, negative: List[EvidenceItem], positive: List[EvidenceItem], neg: str, pos: str, empty: str) -> Dict[str, Any]:
         if negative and positive:
@@ -185,6 +193,8 @@ def three_questions(items: List[EvidenceItem], state: InvestigationState) -> Dic
             code, driving = neg, negative
         elif positive:
             code, driving = pos, positive
+        elif question != "text" and not image_check:
+            code, driving = "not_requested", []
         else:
             code = empty if _agents_ran(state, QUESTION_AGENTS[question]) else "not_checked"
             driving = []
@@ -196,24 +206,28 @@ def three_questions(items: List[EvidenceItem], state: InvestigationState) -> Dic
             "item_ids": [i.item_id for i in driving],
         }
 
-    ai_items = [i for i in items if i.stance[AI] == "+"]
-    dm_items = [i for i in items if i.stance[DM] == "+"]
+    image_items = [i for i in items if i.source != "osint_text"]
+    story_items = [i for i in items if i.source == "osint_text"]
+    old_story = [i for i in story_items if i.stance[OOC] == "+"]
+    refuted = [i for i in items if i.stance[FC] == "+"]
+    ai_items = [i for i in image_items if i.stance[AI] == "+"]
+    dm_items = [i for i in image_items if i.stance[DM] == "+"]
     found = "ai_and_edited" if ai_items and dm_items else "ai" if ai_items else "edited"
     synthetic = answer("image_synthetic", ai_items + dm_items, [], found, "", "no_sign")
     return {
         "text": answer(
             "text",
-            [i for i in items if i.stance[FC] == "+"],
+            refuted + old_story,
             [i for i in items if i.stance[FC] == "-"],
-            "refuted",
+            "refuted" if refuted else "old_story",
             "supported",
             "unverified",
         ),
         "image_synthetic": synthetic,
         "image_fits_post": answer(
             "image_fits_post",
-            [i for i in items if i.stance[OOC] == "+"],
-            [i for i in items if i.stance[OOC] == "-" or (i.stance[AUTH] == "+" and i.source == "osint")],
+            [i for i in image_items if i.stance[OOC] == "+"],
+            [i for i in image_items if i.stance[OOC] == "-" or (i.stance[AUTH] == "+" and i.source == "osint")],
             "contradicted",
             "consistent",
             "unknown",
@@ -392,6 +406,9 @@ def decision_agent(state: InvestigationState, *, use_red_team: bool = True) -> D
         decision = decide(items, high_harm=_high_harm(state), failed_agents=failed)
         decision["verdict_before_red_team"] = before
     decision["questions"] = three_questions(items, state)
+    decision["image_check"] = bool(state.get("image_check", True))
+    if decision["verdict"] == Verdict.AUTHENTIC.value and not decision["image_check"]:
+        decision["reason_ar"] += " حُكم على النص فقط؛ لم تُفحص الصورة."
     metadata = state.get("source_metadata") or {}
     decision["source_bias"] = post_outlet_bias(state.get("source_url"), metadata.get("site_name"))
     risk = compute_risk(decision["questions"], decision["source_bias"])

@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
@@ -73,6 +74,9 @@ MAX_IMAGE_DOWNLOADS = 14
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MATCH_MAX_HAMMING = 8
 RECYCLE_TOLERANCE_DAYS = 1
+# Candidate images and page dates are fetched this many at a time; http_get keeps its
+# per-host delay, so one site is still not hit faster than before.
+PARALLEL_FETCHES = 6
 
 FACTCHECK_IMAGE_URL = "https://factchecktools.googleapis.com/v1alpha1/claims:imageSearch"
 GDELT_DOC_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
@@ -123,6 +127,33 @@ def parse_date(value: Any) -> Optional[date]:
         return None
 
 
+def post_date(inv: InvestigationState, link: Dict[str, Any]) -> Optional[date]:
+    """The post's own date: its declared publication time, else its link's first page date or capture.
+
+    Without it a link post would be compared with today, and every earlier copy of a genuine
+    story would look "older than the post". Uploads have no link: they are compared with today.
+    """
+    published = parse_date((inv.get("source_metadata") or {}).get("published_time"))
+    if published:
+        return published
+    dates = [
+        d for d in (
+            None if link.get("updated_page") else parse_date(link.get("page_published")),
+            parse_date((link.get("wayback_first_capture") or {}).get("date")),
+        )
+        if d
+    ]
+    return min(dates) if dates else None
+
+
+def resolve_claimed(claimed: Optional[date], reference: date, posted: Optional[date]) -> Optional[date]:
+    """The planner reads "now" / "today" as the reference date, which is the day of the analysis
+    when the page declared no date; for a link post "now" means the post's own date."""
+    if claimed and posted and claimed == reference and claimed != posted:
+        return posted
+    return claimed
+
+
 def _reference_date(state: InvestigationState) -> date:
     published = parse_date((state.get("source_metadata") or {}).get("published_time"))
     return published or datetime.now(timezone.utc).date()
@@ -133,6 +164,18 @@ def _reference_date(state: InvestigationState) -> date:
 
 def _engines_for(method: str) -> Tuple[str, ...]:
     return (_FORCED_BACKEND,) if _FORCED_BACKEND else _DEFAULT_ENGINES[method]
+
+
+def _is_absolute(url: str) -> bool:
+    return urlparse(url).scheme in {"http", "https"} and bool(urlparse(url).netloc)
+
+
+def _usable_result(item: Dict[str, Any]) -> bool:
+    """A search result with an absolute page link, or (image search) an absolute image link."""
+    page = str(item.get("href") or item.get("url") or "").strip()
+    if page:
+        return _is_absolute(page)
+    return _is_absolute(str(item.get("image") or "").strip())
 
 
 def _ddgs_call(method: str, query: str, max_results: int) -> List[Dict[str, Any]]:
@@ -169,6 +212,9 @@ def _ddgs_call(method: str, query: str, max_results: int) -> List[Dict[str, Any]
                 logger.warning("Search %s/%s raised %s: %s", method, engine, type(exc).__name__, str(exc)[:160])
                 errors.append(f"{engine}: {type(exc).__name__}")
                 break
+            # Some engines return relative redirect links (Brave gave "/go/v1/..." on 2026-12-15):
+            # such a result has no page to date or outlet to count, so it is dropped.
+            results = [item for item in results if _usable_result(item)]
             if results:
                 if engine != "duckduckgo":
                     logger.info("Search %s served by %s", method, engine)
@@ -187,23 +233,37 @@ def _fallback_plan(claim: str) -> SearchPlan:
     return SearchPlan(queries_ar=[trimmed], queries_en=[trimmed], claimed_event_date=None)
 
 
-def _plan_queries(claim: str, reference: date, image_subject: str = "") -> Tuple[SearchPlan, Optional[str]]:
+def _plan_queries(
+    claim: str, reference: date, image_subject: str = "", purpose: Literal["image", "story"] = "image"
+) -> Tuple[SearchPlan, Optional[str]]:
     subject_block = (
         f"What the image shows (from the vision model):\n{wrap_untrusted('image_subject', image_subject, 600)}\n\n"
         if image_subject
         else ""
     )
+    if purpose == "story":
+        task_1 = (
+            "1. Write up to 2 short Arabic search queries and up to 2 short English search queries "
+            "(3-8 words each) that would find news reports of this same story: who, what, where, with its "
+            "distinctive names and numbers. Do not describe the image. Translate between languages as needed.\n"
+        )
+        role = "You plan web searches to trace a news story: who reported it and when it first appeared.\n"
+    else:
+        task_1 = (
+            "1. Write up to 2 short Arabic search queries and up to 2 short English search queries "
+            "(3-8 words each) that would find earlier publications of the same photo: the event "
+            "type, place and distinctive visual subject. At least one query per language must describe "
+            "what is visible in the image rather than repeat the claim. Translate between languages as needed.\n"
+        )
+        role = "You plan web searches for an image-provenance investigation.\n"
     prompt = (
-        "You plan web searches for an image-provenance investigation.\n"
+        role +
         f"{UNTRUSTED_NOTICE}\n\n"
         f"{wrap_untrusted('claim', claim)}\n\n"
         f"{subject_block}"
         "Tasks:\n"
-        "1. Write up to 2 short Arabic search queries and up to 2 short English search queries "
-        "(3-8 words each) that would find earlier publications of the same photo: the event "
-        "type, place and distinctive visual subject. At least one query per language must describe "
-        "what is visible in the image rather than repeat the claim. Translate between languages as needed.\n"
-        "2. claimed_event_date: the date (YYYY-MM-DD) on which the claim says the pictured event "
+        + task_1
+        + "2. claimed_event_date: the date (YYYY-MM-DD) on which the claim says the pictured event "
         f"happened. If it says 'now', 'today' or 'breaking', use the reference date {reference.isoformat()}. "
         "'Yesterday' or 'last night' means the day before the reference date. If the claim gives "
         "no time at all, return null.\n"
@@ -265,7 +325,9 @@ def _run_gdelt(plan: SearchPlan, claimed: Optional[date], errors: List[str]) -> 
     return results, successes
 
 
-def _run_searches(plan: SearchPlan, extra_queries: Optional[List[str]] = None) -> Tuple[List[Dict[str, Any]], List[str], int]:
+def _run_searches(
+    plan: SearchPlan, extra_queries: Optional[List[str]] = None, *, include_images: bool = True
+) -> Tuple[List[Dict[str, Any]], List[str], int]:
     """Return (normalised results, errors, number of successful calls)."""
     queries = plan.queries_ar[:MAX_QUERIES_PER_LANGUAGE] + plan.queries_en[:MAX_QUERIES_PER_LANGUAGE] + list(extra_queries or [])
     results: List[Dict[str, Any]] = []
@@ -303,7 +365,7 @@ def _run_searches(plan: SearchPlan, extra_queries: Optional[List[str]] = None) -
                 successes += 1
             except Exception as exc:
                 errors.append(f"osint {kind} search '{query[:40]}': {exc}")
-    for query in (plan.queries_ar[:1] + plan.queries_en[:1]):
+    for query in (plan.queries_ar[:1] + plan.queries_en[:1]) if include_images else []:
         try:
             for item in _ddgs_call("images", query, IMAGE_RESULTS_PER_QUERY):
                 add("image", query, item)
@@ -561,17 +623,21 @@ def _match_candidates(
     target_image: Optional[Image.Image] = None,
 ) -> List[Dict[str, Any]]:
     """Candidates confirmed as the same photograph: by pHash, else by ORB (crop / mirror)."""
-    matches: List[Dict[str, Any]] = []
-    for candidate in candidates[:MAX_IMAGE_DOWNLOADS]:
-        image: Optional[Image.Image] = None
+    def fetch(candidate: Dict[str, str]) -> Optional[Image.Image]:
         for url in (candidate["image_url"], candidate["fallback_url"]):
             if not url:
                 continue
             try:
-                image = _fetch_image(url, candidate["page_url"])
-                break
+                return _fetch_image(url, candidate["page_url"])
             except Exception as exc:
                 logger.debug("Candidate image %s unusable: %s", url, exc)
+        return None
+
+    chosen = candidates[:MAX_IMAGE_DOWNLOADS]
+    with ThreadPoolExecutor(max_workers=PARALLEL_FETCHES) as pool:
+        images = list(pool.map(fetch, chosen))
+    matches: List[Dict[str, Any]] = []
+    for candidate, image in zip(chosen, images):
         if image is None:
             errors.append(f"osint candidate image unusable: {urlparse(candidate['image_url']).netloc}")
             continue
@@ -636,10 +702,15 @@ def wayback_earliest(url: str) -> Optional[Dict[str, str]]:
 
 
 def _date_matches(matches: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def lookups(match: Dict[str, Any]) -> Tuple[Optional[Dict[str, str]], Tuple[Optional[str], Optional[str]]]:
+        if not match["page_url"]:
+            return None, (None, None)
+        return wayback_earliest(match["page_url"]), _page_dates(match["page_url"])
+
+    with ThreadPoolExecutor(max_workers=PARALLEL_FETCHES) as pool:
+        found = list(pool.map(lookups, matches))
     dated: List[Dict[str, Any]] = []
-    for match in matches:
-        wayback = wayback_earliest(match["page_url"]) if match["page_url"] else None
-        page_published, page_updated = _page_dates(match["page_url"]) if match["page_url"] else (None, None)
+    for match, (wayback, (page_published, page_updated)) in zip(matches, found):
         updated_page = is_updated_page(page_published, page_updated)
         if updated_page:
             # The image may have been added in any later update: neither the first publication
@@ -781,154 +852,247 @@ def _factcheck_summary(matches: List[Dict[str, Any]]) -> str:
     )
 
 
-def osint_agent(state: InvestigationState) -> Dict[str, Any]:
-    """LangGraph node: bilingual search, pHash-confirmed matches, Wayback first captures."""
-    try:
-        # Plan searches and compare stories with the post's facts, not its filler words.
-        claim = " ".join(post_facts(state)) or state["claim_text"]
-        reference = _reference_date(state)
-        image_subject = str((state.get("case_context") or {}).get("image_subject_ar") or "")
-        plan, plan_error = _plan_queries(claim, reference, image_subject)
-        claimed_date = parse_date(plan.claimed_event_date)
-        errors: List[str] = [plan_error] if plan_error else []
+# Steps of the OSINT subgraph (agents/osint_graph.py) -------------------------------------
+# Each step reads the investigation state ``inv`` and the shared search plan and returns its own
+# part; ``image_report`` merges the parts. The steps run in parallel inside the subgraph.
 
-        image_text = read_image_text(Path(state["image_path"]), claimed_date)
-        factcheck_matches, factcheck_status = _find_factchecks(state, claim, errors)
-        if factcheck_matches:
-            reverse_results, reverse_status = [], {
-                "status": "skipped",
-                "reason_ar": "عُثر على تحقيق منشور للصورة نفسها، فلم يُستهلك رصيد البحث العكسي.",
-            }
-        else:
-            reverse_results, reverse_status = _run_reverse_search(state)
-        if reverse_status["status"] == "failed":
-            errors.append(f"reverse image search: {reverse_status['reason_ar']}")
-        results, search_errors, successes = _run_searches(plan, search_queries_from_text(image_text.get("texts") or []))
-        gdelt_results, gdelt_successes = _run_gdelt(plan, claimed_date, errors)
-        excluded = _excluded_urls(state)
-        results = [
-            r for r in reverse_results + results + gdelt_results
-            if not r["url"] or factcheck_archive.normalize_url(r["url"]) not in excluded
-        ]
-        successes += gdelt_successes + (1 if reverse_status["status"] == "completed" else 0)
-        successes += 1 if factcheck_status.get("image_search") == "completed" or factcheck_status["archive_entries"] else 0
-        errors.extend(search_errors)
 
-        source_capture: Optional[Dict[str, str]] = None
-        source_url = state.get("source_url")
-        if source_url:
-            source_capture = wayback_earliest(source_url)
+def plan_step(inv: InvestigationState, purpose: Literal["image", "story"] = "image") -> Dict[str, Any]:
+    """One search plan shared by every step (one LLM call)."""
+    # Plan searches and compare stories with the post's facts, not its filler words.
+    claim = " ".join(post_facts(inv)) or inv["claim_text"]
+    reference = _reference_date(inv)
+    image_subject = str((inv.get("case_context") or {}).get("image_subject_ar") or "") if purpose == "image" else ""
+    plan, plan_error = _plan_queries(claim, reference, image_subject, purpose)
+    claimed = parse_date(plan.claimed_event_date)
+    return {
+        "claim": claim,
+        "reference_date": reference.isoformat(),
+        "claimed_event_date": claimed.isoformat() if claimed else None,
+        "plan": plan.model_dump(),
+        "errors": [plan_error] if plan_error else [],
+    }
 
-        if successes == 0:
-            report = failed_report("osint", RuntimeError("all web searches failed"))
-            report["source_url_first_capture"] = source_capture
-            report["reverse_search"] = reverse_status
-            report["errors"] = errors[:10]
-            return {"osint_report": report, "errors": [f"osint: {e}" for e in errors[:5]]}
 
-        target_hex = state.get("image_phash")
-        if target_hex:
-            target = imagehash.hex_to_hash(target_hex)
-        else:
-            with Image.open(Path(state["image_path"])) as img:
-                target = imagehash.phash(img.convert("RGB"))
+def plan_from(part: Dict[str, Any]) -> SearchPlan:
+    return SearchPlan.model_construct(**part["plan"])
 
-        with Image.open(Path(state["image_path"])) as opened:
-            target_image = opened.convert("RGB")
-        candidates = _collect_candidates(results, errors)
-        matches = _date_matches(_match_candidates(candidates, target, errors, target_image))
-        story_error = check_story_consistency(claim, matches)
-        if story_error:
-            errors.append(story_error)
-        dated = [parse_date(m["earliest_date"]) for m in matches if m["earliest_date"]]
-        earliest = min(dated) if dated else None
-        different_story = [m for m in matches if m.get("story") == "different_story"]
 
-        # Whether an earlier copy matters depends on the post: "breaking news now" is false if the
-        # photo is older, but an old portrait in a missing-person appeal is normal.
-        case_context = state.get("case_context") or {}
-        time_sensitive = bool(case_context.get("time_sensitive", True))
+def language_plan(plan: SearchPlan, language: Literal["ar", "en"]) -> SearchPlan:
+    """The same plan with one language's queries only, so each language searches in parallel."""
+    return plan.model_copy(update={"queries_ar": plan.queries_ar if language == "ar" else [], "queries_en": plan.queries_en if language == "en" else []})
 
-        is_recycled: Optional[bool]
-        if not time_sensitive or not matches or earliest is None or claimed_date is None:
-            is_recycled = None
-        else:
-            is_recycled = (claimed_date - earliest).days > RECYCLE_TOLERANCE_DAYS
 
-        confidence = 0.3
-        if factcheck_matches:
-            confidence = 0.9
-        elif different_story:
-            confidence = 0.8
-        elif is_recycled is True:
-            confidence = 0.85 if any(m["wayback_first_capture"] for m in matches) else 0.7
-        elif is_recycled is False:
-            confidence = 0.55
+def search_step(plan: SearchPlan, language: Literal["ar", "en"], *, include_images: bool = True) -> Dict[str, Any]:
+    results, errors, successes = _run_searches(language_plan(plan, language), include_images=include_images)
+    return {"results": results, "errors": errors, "successes": successes}
 
-        search_matches = [
-            {
-                "kind": r["kind"],
-                "title": r["title"],
-                "url": r["url"],
-                "snippet": r["snippet"],
-                "date": r["date"],
-                "source": r["source"],
-            }
-            for r in results
-            if r["url"]
-        ][:25]
-        report: Dict[str, Any] = {
-            "status": "completed",
-            "earliest_date": earliest.isoformat() if earliest else None,
-            "original_urls": [m["page_url"] for m in matches if m["page_url"]],
-            "search_matches": search_matches,
-            "confirmed_matches": matches,
-            "is_recycled": is_recycled,
-            "time_sensitive": time_sensitive,
-            "context_consistency": {
-                "same_story": sum(1 for m in matches if m.get("story") == "same_story"),
-                "different_story": len(different_story),
-                "unknown": sum(1 for m in matches if m.get("story") not in {"same_story", "different_story"}),
-            },
-            "claimed_event_date": claimed_date.isoformat() if claimed_date else None,
-            "reference_date": reference.isoformat(),
-            "queries": {"ar": plan.queries_ar, "en": plan.queries_en},
-            "candidates_checked": min(len(candidates), MAX_IMAGE_DOWNLOADS),
-            "reverse_search": reverse_status,
-            "factcheck_image_matches": factcheck_matches,
-            "factcheck_search": factcheck_status,
-            "image_text": image_text,
-            "gdelt_results": len(gdelt_results),
-            "match_threshold_hamming": MATCH_MAX_HAMMING,
-            "source_url_first_capture": source_capture,
-            "confidence": confidence,
-            "summary": _factcheck_summary(factcheck_matches) + _summary(
-                is_recycled,
-                earliest.isoformat() if earliest else None,
-                claimed_date,
-                len(matches),
-                time_sensitive=time_sensitive,
-                different_story=different_story,
-            ),
-            "limitations_ar": (
-                "أقدم ظهور معروف هو أقدم ما عُثر عليه فقط، وقد تكون الصورة نُشرت قبل ذلك في مصدر غير مؤرشف. "
-                "الصور المقصوصة أو المعكوسة بشدة قد لا تتطابق بصمتها. أرشفة رابط المنشور نفسه لا تدل على عمر الصورة."
-                + (
-                    ""
-                    if reverse_status["status"] == "completed"
-                    else " لم يُجرَ بحث عكسي آلي بالصورة، فاعتمد التتبع على البحث بالكلمات وحده، وقد تفوته نسخ أقدم من الصورة."
-                )
-            ),
-            "errors": errors[:10],
+
+def gdelt_step(plan: SearchPlan, claimed: Optional[date]) -> Dict[str, Any]:
+    errors: List[str] = []
+    results, successes = _run_gdelt(plan, claimed, errors)
+    return {"results": results, "errors": errors, "successes": successes}
+
+
+def image_text_step(inv: InvestigationState, claimed: Optional[date]) -> Dict[str, Any]:
+    """Text read in the image (watermarks, channel names) and searches made from it."""
+    image_text = read_image_text(Path(inv["image_path"]), claimed)
+    queries = search_queries_from_text(image_text.get("texts") or [])
+    empty = SearchPlan.model_construct(queries_ar=[], queries_en=[], claimed_event_date=None, key_entities=[])
+    results, errors, successes = _run_searches(empty, queries, include_images=False) if queries else ([], [], 0)
+    return {"image_text": image_text, "results": results, "errors": errors, "successes": successes}
+
+
+def factcheck_step(inv: InvestigationState, claim: str) -> Dict[str, Any]:
+    """Published fact-checks of the image; Google Lens only when none matched; the post link's first capture."""
+    errors: List[str] = []
+    factcheck_matches, factcheck_status = _find_factchecks(inv, claim, errors)
+    if factcheck_matches:
+        reverse_results, reverse_status = [], {
+            "status": "skipped",
+            "reason_ar": "عُثر على تحقيق منشور للصورة نفسها، فلم يُستهلك رصيد البحث العكسي.",
         }
-        evidence = [
-            f"osint: {len(results)} search results, {len(matches)} pHash-confirmed matches (<= {MATCH_MAX_HAMMING})",
-            f"osint: is_recycled={is_recycled} earliest={report['earliest_date']} claimed={report['claimed_event_date']} "
-            f"time_sensitive={time_sensitive} different_story={len(different_story)}",
-        ]
-        evidence += injection_evidence("search results", [f"{r['title']} {r['snippet']}" for r in results])
-        evidence += injection_evidence("text in the image", image_text.get("texts") or [])
-        return {"osint_report": report, "evidence_log": evidence}
-    except Exception as exc:
-        logger.exception("OSINT agent failed")
-        return {"osint_report": failed_report("osint", exc), "errors": [f"osint: {type(exc).__name__}: {exc}"]}
+    else:
+        reverse_results, reverse_status = _run_reverse_search(inv)
+    if reverse_status["status"] == "failed":
+        errors.append(f"reverse image search: {reverse_status['reason_ar']}")
+    source_url = inv.get("source_url")
+    successes = (1 if reverse_status["status"] == "completed" else 0) + (
+        1 if factcheck_status.get("image_search") == "completed" or factcheck_status["archive_entries"] else 0
+    )
+    return {
+        "factcheck_matches": factcheck_matches,
+        "factcheck_status": factcheck_status,
+        "results": reverse_results,
+        "reverse_status": reverse_status,
+        "source_capture": wayback_earliest(source_url) if source_url else None,
+        "errors": errors,
+        "successes": successes,
+    }
+
+
+IMAGE_SEARCH_PARTS = ("search_ar", "search_en", "gdelt", "image_text", "factcheck")
+
+
+def image_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """Merge the parallel steps: confirm candidate images, date them and build ``osint_report``."""
+    claim = planned["claim"]
+    reference = parse_date(planned["reference_date"]) or datetime.now(timezone.utc).date()
+    claimed_date = parse_date(planned["claimed_event_date"])
+    plan = plan_from(planned)
+    errors: List[str] = list(planned.get("errors") or [])
+    fact = parts.get("factcheck") or {}
+    factcheck_matches = fact.get("factcheck_matches") or []
+    factcheck_status = fact.get("factcheck_status") or {"image_search": "failed", "archive_entries": 0}
+    reverse_status = fact.get("reverse_status") or {"status": "failed", "reason_ar": "تعذّر تشغيل البحث العكسي."}
+    source_capture = fact.get("source_capture")
+    if inv.get("source_url") and not parse_date((inv.get("source_metadata") or {}).get("published_time")):
+        published, updated = _page_dates(inv["source_url"])
+        link = {"page_published": published, "updated_page": is_updated_page(published, updated), "wayback_first_capture": source_capture}
+        claimed_date = resolve_claimed(claimed_date, reference, post_date(inv, link))
+    image_text = (parts.get("image_text") or {}).get("image_text") or {}
+    gdelt_results = (parts.get("gdelt") or {}).get("results") or []
+
+    # Reverse-search results first (most likely copies), then the searches; drop duplicates.
+    results: List[Dict[str, Any]] = []
+    seen: set[Tuple[str, str]] = set()
+    for name in ("factcheck", "search_ar", "search_en", "image_text", "gdelt"):
+        part = parts.get(name) or {}
+        errors.extend(part.get("errors") or [])
+        for r in part.get("results") or []:
+            key = (r["kind"], r["url"] or r.get("image_url", ""))
+            if key not in seen:
+                seen.add(key)
+                results.append(r)
+    excluded = _excluded_urls(inv)
+    results = [r for r in results if not r["url"] or factcheck_archive.normalize_url(r["url"]) not in excluded]
+    successes = sum(int((parts.get(n) or {}).get("successes") or 0) for n in IMAGE_SEARCH_PARTS)
+
+    if successes == 0:
+        report = failed_report("osint", RuntimeError("all web searches failed"))
+        report["mode"] = "image"
+        report["source_url_first_capture"] = source_capture
+        report["reverse_search"] = reverse_status
+        report["errors"] = errors[:10]
+        return {"osint_report": report, "errors": [f"osint: {e}" for e in errors[:5]]}
+
+    target_hex = inv.get("image_phash")
+    if target_hex:
+        target = imagehash.hex_to_hash(target_hex)
+    else:
+        with Image.open(Path(inv["image_path"])) as img:
+            target = imagehash.phash(img.convert("RGB"))
+
+    with Image.open(Path(inv["image_path"])) as opened:
+        target_image = opened.convert("RGB")
+    candidates = _collect_candidates(results, errors)
+    matches = _date_matches(_match_candidates(candidates, target, errors, target_image))
+    story_error = check_story_consistency(claim, matches)
+    if story_error:
+        errors.append(story_error)
+    dated = [parse_date(m["earliest_date"]) for m in matches if m["earliest_date"]]
+    earliest = min(dated) if dated else None
+    different_story = [m for m in matches if m.get("story") == "different_story"]
+
+    # Whether an earlier copy matters depends on the post: "breaking news now" is false if the
+    # photo is older, but an old portrait in a missing-person appeal is normal.
+    case_context = inv.get("case_context") or {}
+    time_sensitive = bool(case_context.get("time_sensitive", True))
+
+    is_recycled: Optional[bool]
+    if not time_sensitive or not matches or earliest is None or claimed_date is None:
+        is_recycled = None
+    else:
+        is_recycled = (claimed_date - earliest).days > RECYCLE_TOLERANCE_DAYS
+
+    confidence = 0.3
+    if factcheck_matches:
+        confidence = 0.9
+    elif different_story:
+        confidence = 0.8
+    elif is_recycled is True:
+        confidence = 0.85 if any(m["wayback_first_capture"] for m in matches) else 0.7
+    elif is_recycled is False:
+        confidence = 0.55
+
+    search_matches = [
+        {
+            "kind": r["kind"],
+            "title": r["title"],
+            "url": r["url"],
+            "snippet": r["snippet"],
+            "date": r["date"],
+            "source": r["source"],
+        }
+        for r in results
+        if r["url"]
+    ][:25]
+    report: Dict[str, Any] = {
+        "status": "completed",
+        "mode": "image",
+        "earliest_date": earliest.isoformat() if earliest else None,
+        "original_urls": [m["page_url"] for m in matches if m["page_url"]],
+        "search_matches": search_matches,
+        "confirmed_matches": matches,
+        "is_recycled": is_recycled,
+        "time_sensitive": time_sensitive,
+        "context_consistency": {
+            "same_story": sum(1 for m in matches if m.get("story") == "same_story"),
+            "different_story": len(different_story),
+            "unknown": sum(1 for m in matches if m.get("story") not in {"same_story", "different_story"}),
+        },
+        "claimed_event_date": claimed_date.isoformat() if claimed_date else None,
+        "reference_date": reference.isoformat(),
+        "queries": {"ar": plan.queries_ar, "en": plan.queries_en},
+        "candidates_checked": min(len(candidates), MAX_IMAGE_DOWNLOADS),
+        "reverse_search": reverse_status,
+        "factcheck_image_matches": factcheck_matches,
+        "factcheck_search": factcheck_status,
+        "image_text": image_text,
+        "gdelt_results": len(gdelt_results),
+        "match_threshold_hamming": MATCH_MAX_HAMMING,
+        "source_url_first_capture": source_capture,
+        "steps": {name: _step_status(parts.get(name)) for name in IMAGE_SEARCH_PARTS},
+        "confidence": confidence,
+        "summary": _factcheck_summary(factcheck_matches) + _summary(
+            is_recycled,
+            earliest.isoformat() if earliest else None,
+            claimed_date,
+            len(matches),
+            time_sensitive=time_sensitive,
+            different_story=different_story,
+        ),
+        "limitations_ar": (
+            "أقدم ظهور معروف هو أقدم ما عُثر عليه فقط، وقد تكون الصورة نُشرت قبل ذلك في مصدر غير مؤرشف. "
+            "الصور المقصوصة أو المعكوسة بشدة قد لا تتطابق بصمتها. أرشفة رابط المنشور نفسه لا تدل على عمر الصورة."
+            + (
+                ""
+                if reverse_status["status"] == "completed"
+                else " لم يُجرَ بحث عكسي آلي بالصورة، فاعتمد التتبع على البحث بالكلمات وحده، وقد تفوته نسخ أقدم من الصورة."
+            )
+        ),
+        "errors": errors[:10],
+    }
+    evidence = [
+        f"osint: {len(results)} search results, {len(matches)} pHash-confirmed matches (<= {MATCH_MAX_HAMMING})",
+        f"osint: is_recycled={is_recycled} earliest={report['earliest_date']} claimed={report['claimed_event_date']} "
+        f"time_sensitive={time_sensitive} different_story={len(different_story)}",
+    ]
+    evidence += injection_evidence("search results", [f"{r['title']} {r['snippet']}" for r in results])
+    evidence += injection_evidence("text in the image", image_text.get("texts") or [])
+    return {"osint_report": report, "evidence_log": evidence}
+
+
+def _step_status(part: Optional[Dict[str, Any]]) -> str:
+    if not part:
+        return "missing"
+    if part.get("failed"):
+        return "failed"
+    return "completed"
+
+
+def osint_agent(state: InvestigationState) -> Dict[str, Any]:
+    """LangGraph node: run the OSINT subgraph (parallel steps) for this investigation."""
+    from agents.osint_graph import run_osint
+
+    return run_osint(state)

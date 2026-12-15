@@ -210,6 +210,7 @@ ul.plain li { margin-bottom: 2pt; }
       <div class="badges ui">
         {% if case.from_cache %}<span class="badge cache">مُقدَّم من الذاكرة المؤقتة</span>{% endif %}
         {% if case.is_demo %}<span class="badge demo">حالة توضيحية</span>{% endif %}
+        {% if not verdict.image_checked %}<span class="badge demo">لم تُفحص الصورة: الحكم على النص وتتبّع الخبر فقط</span>{% endif %}
       </div>
     </td>
     <td style="width: 180pt;">

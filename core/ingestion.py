@@ -284,6 +284,18 @@ def extract_exif(img: Image.Image) -> Dict[str, Any]:
 # Ingestor --------------------------------------------------------------------------------
 
 
+_JSON_LD_PUBLISHED_RE = re.compile(r'"datePublished"\s*:\s*"([^"]{10,40})"')
+
+
+def _json_ld_published(soup: BeautifulSoup) -> List[str]:
+    """``datePublished`` from the page's JSON-LD (BBC declares its date only there)."""
+    for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
+        found = _JSON_LD_PUBLISHED_RE.search(script.string or script.get_text() or "")
+        if found:
+            return [found.group(1)]
+    return []
+
+
 class MediaIngestor:
     """Turns an upload or a post URL into a sanitized case workspace and initial state."""
 
@@ -544,7 +556,7 @@ class MediaIngestor:
 
         title = meta("og:title", "twitter:title")
         description = meta("og:description", "twitter:description", "description")
-        published = meta("article:published_time", "og:published_time", "datepublished")
+        published = meta("article:published_time", "og:published_time", "datepublished") or _json_ld_published(soup)
         site_name = meta("og:site_name")
         canonical = meta("og:url")
         page_title = soup.title.string.strip() if soup.title and soup.title.string else ""

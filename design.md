@@ -124,6 +124,23 @@ Skipped agents get a report `{"status": "skipped", "reason_ar": ...}`. The decis
    supported > unverified). `refuted_by_fact_check` is set when a fact-checker refutes it.
 5. If every search failed, the agent returns a failed report (missing evidence).
 
+### 2.2.2a OSINT subgraph (`agents/osint_graph.py`, `agents/text_osint.py`)
+
+The main graph keeps one OSINT node; inside it a compiled subgraph runs
+`osint_plan` (one structured call, purpose "image" or "story") and then, by `image_check`:
+
+- image: `osint_search_ar`, `osint_search_en`, `osint_gdelt`, `osint_image_text`,
+  `osint_factcheck` in parallel, joined at `osint_image_merge` (candidate downloads, pHash/ORB,
+  Wayback and page dates in a thread pool of 6, story check), which writes `osint_report`
+  with `mode="image"` and the same fields as before;
+- text: `osint_search_ar`, `osint_search_en` (no image search), `osint_gdelt`,
+  `osint_link_origin`, joined at `osint_text_merge`, which writes `osint_report` with
+  `mode="text"`: `same_story_reports`, `earlier_reports`, `coverage`, `link_origin`.
+
+Each step catches its own failure (`{"failed": True}`); a merge fails only when every search
+failed. Steps share state through the subgraph-private keys `inv`, `planned`, `parts`
+(dict-merge reducer). The Flask runner streams with `subgraphs=True` and logs each step.
+
 ### 2.2.3 Reverse image search (`agents/osint_agent.py`)
 
 When `SERPER_API_KEY` is set and the image came from a URL (`source_metadata.downloaded_image_url`),

@@ -3,7 +3,7 @@
 {% block content %}
 <section class="page-head">
   <h1 class="giant split">{{ "ماذا تريد أن تتحقق منه؟" | words }}</h1>
-  <p class="lede">تحليل منشور جديد يستغرق بين أربع دقائق وعشر، معظمها في البحث عن نسخ سابقة للصورة. القضايا المحفوظة تُفتح فوراً.</p>
+  <p class="lede">التحقق من النص وحده يستغرق دقيقتين أو ثلاثاً، ومع فحص الصورة قد يطول إلى عشر دقائق، معظمها في البحث عن نسخ سابقة لها. القضايا المحفوظة تُفتح فوراً.</p>
 </section>
 
 {% if error %}
@@ -42,6 +42,7 @@
         <label class="field"><span>تاريخ الحدث كما يزعمه المنشور (اختياري)</span><input type="date" name="claimed_date"></label>
         <label class="field"><span>المكان (اختياري)</span><input type="text" name="claimed_place" placeholder="مثال: بيروت"></label>
       </div>
+      <label class="check image-check"><input type="checkbox" name="image_check"> <span>افحص الصورة أيضاً (أبطأ): هل هي مولّدة أو معدّلة، وهل تعود فعلاً لهذا الخبر؟ دون هذا الخيار يُتحقق من النص وحده ويُتتبَّع الخبر في المصادر المفتوحة.</span></label>
       <details class="more">
         <summary>خيارات متقدمة</summary>
         <label class="field"><span>دور الصورة في المنشور</span>

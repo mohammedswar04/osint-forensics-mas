@@ -14,6 +14,12 @@ bias of news outlets (AllSides ratings) has a bounded weight. The geo/weather ag
 removed at the owner's request on 2026-12-14 (PIPELINE_VERSION 8).
 OSINT does not date an image by a page that is updated long after its first publication
 (galleries, "over the years" roundups); such a copy counts as undated (PIPELINE_VERSION 9).
+The image check is on request (owner's decision, 2026-12-15, PIPELINE_VERSION 10): the UIs
+show a box «افحص الصورة أيضاً», off by default. Without it forensics is skipped, both image
+questions answer `not_requested` and leave the risk score, an Authentic verdict says it was
+judged on the text only, and OSINT traces the story instead of the image (earliest report,
+breadth of coverage, the post link's first appearance); an old story re-shared as new leads to
+Out-of-Context. Callers that do not set `image_check` (benchmark, tests) keep the full pipeline.
 
 The owner is an Arabic speaker. Talk to the owner in Arabic. Write code, identifiers,
 comments, docstrings and commit messages in English. Everything the end user sees (UI
@@ -63,6 +69,8 @@ Claude-OSINT/
 │   ├── context_agent.py     # situation analysis: post type, image role, which checks run
 │   ├── forensics_agent.py   # ELA + 2D-FFT + ViT (+ calibration) + EXIF/C2PA + platform fingerprint
 │   ├── osint_agent.py       # fact-checked images, Serper Lens, web/news/GDELT search, ORB, Wayback
+│   ├── osint_graph.py       # OSINT subgraph: shared plan, parallel steps, image or text merge
+│   ├── text_osint.py        # OSINT on the text: same-story reports, coverage, post link origin
 │   ├── image_text.py        # EasyOCR (ar/en): watermarks, channel names, visible dates
 │   ├── claim_agent.py       # statements vs Fact Check Tools and news; people vs Wikidata
 │   └── decision.py          # red team, rule-based matrix decision, report writer
@@ -187,7 +195,13 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
   web/news search, GDELT news ±7 days around the claimed date, extra queries from text read in
   the image (EasyOCR). Matches are confirmed by pHash or ORB (crop/mirror) and dated by the page
   date (htmldate) and Wayback. Output the earliest known appearance date, source links,
-  `is_recycled`.
+  `is_recycled`. It runs as a LangGraph subgraph (`agents/osint_graph.py`) inside the one OSINT
+  node: one shared search plan, then Arabic search, English search, GDELT, image text and
+  fact-check/Lens in parallel, then a merge that downloads and dates candidates in a thread pool
+  (`http_get` keeps its per-host delay). Without the image check the same subgraph runs the text
+  steps instead (`agents/text_osint.py`, `osint_report.mode == "text"`): a model call keeps the
+  results that report the same story, which are dated (updated pages stay undated), counted by
+  independent outlet (registered domain, AllSides bias shown) and compared with the post's date.
 - `claim_agent`: extracts up to three checkable statements from the text and checks them
   against the Google Fact Check Tools API and news search, and checks people the post names
   against Wikidata (death dates). It may cite only URLs it actually retrieved; no sources
@@ -351,7 +365,7 @@ This is thesis evidence, so the numbers must be real.
 
 ## Project status (last updated 2026-12-14)
 
-The build is complete: every stage above exists, and `pytest -q` passes offline (135 tests).
+The build is complete: every stage above exists, and `pytest -q` passes offline (156 tests).
 Before changing code, state the plan briefly; after it, run the tests.
 
 Still to do:
@@ -371,7 +385,8 @@ Known facts and limits:
   350 entries and no Misbar pages; rebuild it on a new machine. OCR models (~300 MB) live in
   `~/.EasyOCR/model`; GitHub downloads from the owner's network get reset, so resume with
   `curl -C -` if `python -m agents.image_text setup` stalls.
-- A live analysis takes 5-10 minutes (free-tier rate limits, GDELT one request per 5 s).
+- A live analysis with the image check takes 5-10 minutes (free-tier rate limits, GDELT one
+  request per 5 s); text only took 2-7 minutes in the 2026-12-15 BBC runs.
 - The context agent's vision call sometimes fails structured-output validation and falls
   back to text only; watch whether it recurs.
 - Dropped services, logged in `EVIDENCE_RULES.md`: NASA FIRMS (key in the URL), Overpass

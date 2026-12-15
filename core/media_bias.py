@@ -127,6 +127,16 @@ def _domain_candidates(url: str) -> List[str]:
     return [l for l in ordered if l not in _SKIP_LABELS]
 
 
+def outlet_key(url: Optional[str]) -> str:
+    """The outlet's registered name (bbc.co.uk and bbc.com -> "bbc"); "" for social platforms.
+
+    Used to count independent outlets: two pages of the same outlet are one source, and a
+    post on Facebook or X is not an outlet.
+    """
+    candidates = _domain_candidates(url or "")
+    return candidates[0] if candidates else ""
+
+
 def lookup_by_url(url: Optional[str]) -> Optional[Dict[str, object]]:
     """Rating of the outlet behind ``url``, or None when it is not in the dataset."""
     if not url:

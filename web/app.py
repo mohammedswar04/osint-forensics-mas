@@ -139,6 +139,7 @@ def start_investigation() -> Any:
             claimed_place=request.form.get("claimed_place", ""),
             image_role=request.form.get("image_role", "") if request.form.get("image_role", "") in IMAGE_ROLES else "",
             use_red_team=request.form.get("red_team") == "on",
+            image_check=request.form.get("image_check") == "on",
             refresh_cache=request.form.get("refresh_cache") == "on",
         )
     except ValueError as exc:

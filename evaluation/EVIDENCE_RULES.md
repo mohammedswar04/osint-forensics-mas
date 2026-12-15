@@ -174,3 +174,40 @@ Every change is listed with its date and whether any benchmark result had been s
      that collects items over time (gallery, roundup, list, archive, live page) `unknown` unless
      its text ties the photo to another person or event. This fixes a dating error; it was not
      tuned on benchmark cases. (PIPELINE_VERSION 9.)
+  6. **Image check on request, OSINT on the text (2026-12-15, benchmark results not seen).**
+     At the owner's request the image check is now optional in the user interface (off by
+     default). With it off, pixel forensics does not run, both image questions answer
+     `not_requested` and drop out of the risk score (the weights renormalise over text and
+     outlet bias), and an Authentic verdict says it was judged on the text only. OSINT then
+     traces the story instead of the image, and three new kinds come from its report
+     (source `osint_text`):
+
+     | Kind | Strength | Authentic | Out-of-Context | Manipulated | AI | False Claim |
+     |---|---|---|---|---|---|---|
+     | `story_earlier`: the same story (model check on title and snippet) dated more than 1 day before the post, post time-sensitive, updated pages undated | strong with ≥ 2 independent outlets, else moderate | − | + | 0 | 0 | 0 |
+     | `link_earlier`: the post's own link first captured or dated more than 1 day before the claimed event | moderate | 0 | + | 0 | 0 | 0 |
+     | `coverage_broad`: ≥ 3 independent outlets (registered domain, not the post's own, not social platforms) carry the same story within ±7 days (see 7d) | moderate; one step down when all are rated Left or Right | + | 0 | 0 | 0 | − |
+
+     No outlet found is a limitation, not evidence. Question 1 (text) also reads these items: an
+     old story gives the answer `old_story`, scored like `refuted` in the risk formula; broad
+     coverage counts as support. An old story presented as current leads to Out-of-Context
+     through the existing decision rules. Benchmark runs do not set the flag, so they keep the
+     full image pipeline. Structured model calls now ask Gemini for JSON output
+     (`response_mime_type`) and Ollama for `format=json`; this fixes invalid-escape failures and
+     changes no rule. (PIPELINE_VERSION 10.)
+  7. **Fixes found in the first live runs of amendment 6 (2026-12-15, benchmark results not seen).**
+     (a) `wikidata_contradiction` needs every human Wikidata returns for the name to contradict the
+     post: a name several people share is ambiguous (the UK's Charles III had been matched to
+     Charles III of Spain, d. 1788, making a genuine BBC story "disputed"). (b) Search results
+     without an absolute link are dropped (Brave returned relative redirect links). (c) A link
+     post's date, when the page declares none, is its own first page date or Wayback capture,
+     and "now" in such a post means that date, not the day of the analysis.
+     (d) When ≥ 3 independent outlets carry the story around the post's date, `story_earlier`
+     needs ≥ 2 independent older outlets (one older page is more likely a similar story: a 2023
+     page about the 2023 royal Christmas card had made the 2026 card "old"), and `coverage_broad`
+     is kept even when older reports exist. The same-story prompt now says that a recurring event
+     in another year, or a page collecting items over time, is a different story.
+     (e) Ingestion reads `datePublished` from JSON-LD when the page has no date meta tag (BBC
+     declares its date only there), and image OSINT applies the rule of (c): with the date
+     missing, "now" had become the day of the analysis and the BBC photo's own first appearance
+     on the publication day was judged "older than the event" (a false Out-of-Context).

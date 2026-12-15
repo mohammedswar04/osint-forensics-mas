@@ -33,7 +33,7 @@ UNKNOWN = 0.5
 # No sign of generation or editing is weak reassurance: the detectors miss things.
 NO_SIGN = 0.2
 
-_AGAINST_ANSWERS = {"refuted", "ai", "edited", "ai_and_edited", "contradicted"}
+_AGAINST_ANSWERS = {"refuted", "old_story", "ai", "edited", "ai_and_edited", "contradicted"}
 _FOR_ANSWERS = {"supported", "consistent"}
 _UNKNOWN_ANSWERS = {"unverified", "unknown", "disputed"}
 

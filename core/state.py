@@ -48,7 +48,9 @@ VERDICT_VALUES: tuple[str, ...] = tuple(v.value for v in Verdict)
 # 7 = sixth verdict False Claim: a refuted text is its own hypothesis, not Out-of-Context (2026-12-14).
 # 8 = geo/weather agent removed, facts-only text, AllSides outlet bias, fixed weighted risk (2026-12-14).
 # 9 = updated pages (galleries, roundups) no longer date an image in OSINT (2026-12-14).
-PIPELINE_VERSION = "9"
+# 10 = image check on request, OSINT on the text without it, OSINT split into parallel
+#      sub-agents, Gemini JSON mode for structured calls (2026-12-15).
+PIPELINE_VERSION = "10"
 
 
 class FinalVerdict(TypedDict):
@@ -85,6 +87,9 @@ class InvestigationState(TypedDict, total=False):
     # Image role chosen by the user in the form ("documentary", "identification",
     # "illustrative"); None lets the situation analysis decide.
     user_image_role: Optional[str]
+    # Whether the user asked for the image to be checked (forensics and image OSINT). False: the
+    # text alone is verified and OSINT traces the story instead of the image. Missing = True.
+    image_check: bool
     # URLs whose findings must be ignored: a benchmark case's own fact-check, so the
     # evaluation cannot be answered by finding its source (see evaluation/README.md).
     excluded_sources: List[str]

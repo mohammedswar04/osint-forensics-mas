@@ -85,11 +85,41 @@ def extract_json_object(text: str) -> str:
     return text[start : end + 1]
 
 
-_INVALID_ESCAPE_RE = re.compile(r'\\(?!["\\/bfnrtu])')
+# A backslash that does not start a valid JSON escape, including \u without four hex digits.
+_INVALID_ESCAPE_RE = re.compile(r'\\(?!["\\/bfnrt]|u[0-9a-fA-F]{4})')
 _DOUBLE_ESCAPED_UNICODE_RE = re.compile(r"\\\\(u[0-9a-fA-F]{4})")
+# A truncated unicode escape (``\u06`` cut short): the character is lost either way, so the
+# fragment is dropped rather than shown to the user as literal "\u06".
+_TRUNCATED_UNICODE_RE = re.compile(r"(?<!\\)\\u[0-9a-fA-F]{0,3}(?![0-9a-fA-F])")
+
+
+# Arabic letters next to Latin-1 control, Latin-extended or IPA characters, or the low double
+# quote: the shape of Arabic whose code points were mangled by the model ("ا„مʙ„" for "الملك",
+# seen from Gemini vision calls on 2026-12-15). Normal punctuation such as « » — … is not matched.
+_GARBLED_ARABIC_RE = re.compile(
+    r"[\u0600-\u06FF][\u0080-\u009F\u0100-\u02FF\u201E]|[\u0080-\u009F\u0100-\u02FF\u201E][\u0600-\u06FF]"
+)
+
+
+def garbled_arabic(text: str) -> bool:
+    return bool(_GARBLED_ARABIC_RE.search(text or ""))
 
 
 def parse_model_json(model: Type[ModelT], answer: str) -> ModelT:
+    """Validate a model answer (see ``_parse_model_json``) and reject mangled Arabic text.
+
+    Raises ``ValueError`` on mangled Arabic so that ``invoke_structured`` asks once more.
+    """
+    result = _parse_model_json(model, answer)
+    if garbled_arabic(result.model_dump_json()):
+        raise ValueError(
+            "Arabic text in the answer is corrupted (letters replaced by symbols such as „ or ʙ). "
+            "Write Arabic letters directly as UTF-8 characters, without \\u escapes."
+        )
+    return result
+
+
+def _parse_model_json(model: Type[ModelT], answer: str) -> ModelT:
     """Validate a model answer, repairing the escape errors LLMs often make in Arabic JSON.
 
     Models sometimes double-escape unicode (``\\\\u0627``) or emit a lone backslash before a
@@ -102,6 +132,7 @@ def parse_model_json(model: Type[ModelT], answer: str) -> ModelT:
         if not any(e.get("type") == "json_invalid" for e in error.errors()):
             raise
         repaired = _DOUBLE_ESCAPED_UNICODE_RE.sub(r"\\\1", raw)
+        repaired = _TRUNCATED_UNICODE_RE.sub("", repaired)
         repaired = _INVALID_ESCAPE_RE.sub(r"\\\\", repaired)
         if repaired == raw:
             raise
@@ -129,7 +160,7 @@ def invoke_structured(
         "Respond with exactly ONE JSON object and nothing else (no prose, no markdown). "
         f"It must validate against this JSON schema:\n{schema}"
     )
-    answer = active_router.invoke_with_fallback(full_prompt, image_path=image_path, tier=tier)
+    answer = active_router.invoke_with_fallback(full_prompt, image_path=image_path, tier=tier, json_mode=True)
     try:
         return parse_model_json(model, answer)
     except (ValidationError, ValueError) as first_error:
@@ -140,7 +171,7 @@ def invoke_structured(
             f"Previous answer (truncated):\n{answer[:2000]}\n"
             "Return a corrected JSON object only."
         )
-        second_answer = active_router.invoke_with_fallback(retry_prompt, image_path=image_path, tier=tier)
+        second_answer = active_router.invoke_with_fallback(retry_prompt, image_path=image_path, tier=tier, json_mode=True)
         try:
             return parse_model_json(model, second_answer)
         except (ValidationError, ValueError) as second_error:

@@ -375,10 +375,27 @@ class LLMRouter:
             raise ValueError("model returned an empty response")
         return text
 
-    def invoke_with_fallback(self, prompt: str, image_path: Optional[Path] = None, *, tier: Tier = "default") -> str:
+    @staticmethod
+    def json_mode_kwargs(label: str) -> dict[str, str]:
+        """Per-call options that make a backend answer with valid JSON, where it supports that.
+
+        Gemini sometimes broke escapes inside Arabic JSON (2026-12-15); its JSON mode and
+        Ollama's ``format="json"`` return well-formed JSON. OpenRouter's free models do not all
+        support ``response_format``, so they get the prompt-only instruction as before.
+        """
+        if label.startswith("gemini:"):
+            return {"response_mime_type": "application/json"}
+        if label.startswith("ollama:"):
+            return {"format": "json"}
+        return {}
+
+    def invoke_with_fallback(
+        self, prompt: str, image_path: Optional[Path] = None, *, tier: Tier = "default", json_mode: bool = False
+    ) -> str:
         """Run ``prompt`` (with an optional image) and return the model's text.
 
         ``tier="court"`` puts the stronger court model first (text calls only).
+        ``json_mode=True`` asks backends that support it for a JSON-only answer.
 
         Backends are tried in order: Gemini, OpenRouter, then local Ollama. Any exception
         (API error, quota, rate limit, timeout, empty answer) is logged as a warning and the
@@ -397,7 +414,8 @@ class LLMRouter:
         failures: list[str] = []
         for position, (label, model) in enumerate(chain):
             try:
-                text = self._response_text(model.invoke([message]))
+                extra = self.json_mode_kwargs(label) if json_mode else {}
+                text = self._response_text(model.invoke([message], **extra))
                 if position == 0:
                     logger.debug("LLM call served by %s", label)
                 else:

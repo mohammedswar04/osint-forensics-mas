@@ -142,6 +142,13 @@ The evidence agents selected by the situation analysis run in the same LangGraph
 forensics, OSINT and the claim agent. Each writes only its own report key. An agent
 that fails returns `status="failed"` with a reason instead of raising.
 
+The image check runs only when the user asks for it (`image_check`, off by default in both UIs,
+on for the benchmark). Without it forensics is skipped, the two image questions are
+`not_requested` and leave the risk score, and OSINT traces the story rather than the image:
+the earliest report of the same story, how many independent outlets carry it near the claimed
+date (with their AllSides rating), and when the post's own link first appeared. Rules:
+`evaluation/EVIDENCE_RULES.md`, amendment 6. OSINT itself is a subgraph of parallel steps.
+
 - **Forensics** reports the ViT classifier score as the AI-generation estimate (or the vision
   model's estimate when ViT is unavailable). The spectral score is shown separately and is
   never blended in. When `evaluation/calibration.json` exists for the same classifier, the

@@ -53,6 +53,10 @@ RULES: Dict[str, Tuple[Strength, Tuple[Stance, Stance, Stance, Stance, Stance]]]
     "platform_recompression": ("weak", ("0", "0", "0", "0", "0")),
     "text_in_image": ("weak", ("0", "0", "0", "0", "0")),
     "partial_match": ("weak", ("0", "0", "0", "0", "0")),
+    # OSINT on the text (image check not requested; amendment 6). Source "osint_text".
+    "story_earlier": ("moderate", ("-", "+", "0", "0", "0")),
+    "link_earlier": ("moderate", ("0", "+", "0", "0", "0")),
+    "coverage_broad": ("moderate", ("+", "0", "0", "0", "-")),
 }
 # Stance changes when a fact-check is about the same story as this post (footnote 1).
 SAME_STORY_STANCE: Dict[str, Dict[str, Stance]] = {
@@ -149,7 +153,60 @@ def rating_kind(rating: str, title: str = "") -> str:
 # Extraction from agent reports ----------------------------------------------------------
 
 
+# Independent outlets needed for strong "story_earlier" and for "coverage_broad".
+STORY_EARLIER_STRONG_OUTLETS = 2
+BROAD_COVERAGE_OUTLETS = 3
+
+
+def _story_items(report: Dict[str, Any]) -> List[EvidenceItem]:
+    """Evidence from OSINT on the text: an old story re-shared as new, the post link's age, coverage."""
+    items: List[EvidenceItem] = []
+    earlier = report.get("earlier_reports") or []
+    coverage = report.get("coverage") or {}
+    covered = coverage.get("outlets") or []
+    earlier_outlets = report.get("earlier_outlets") or []
+    # Broad coverage around the post's date with only one older outlet: the older page is more
+    # likely a similar story than the first report of this one (amendment 7d).
+    lone_earlier = len(covered) >= BROAD_COVERAGE_OUTLETS and len(earlier_outlets) < STORY_EARLIER_STRONG_OUTLETS
+    old_story = bool(earlier) and report.get("time_sensitive", True) and not lone_earlier
+    if old_story:
+        outlets = earlier_outlets
+        first = earlier[0]
+        items.append(
+            make_item(
+                "story_earlier",
+                "osint_text",
+                f"القصة نفسها منشورة قبل تاريخ المنشور: أقدمها في {first.get('date')} لدى {first.get('outlet') or 'مصدر'} "
+                f"({len(outlets)} جهة مستقلة)، فهي قصة قديمة قُدّمت على أنها جديدة.",
+                urls=[r.get("url", "") for r in earlier],
+                strength="strong" if len(outlets) >= STORY_EARLIER_STRONG_OUTLETS else "moderate",
+            )
+        )
+    link = report.get("link_origin") or {}
+    if link.get("earlier"):
+        items.append(
+            make_item(
+                "link_earlier",
+                "osint_text",
+                f"رابط المنشور نفسه ظهر أول مرة في {link.get('first_seen')}، قبل التاريخ الذي يزعمه للحدث.",
+                urls=[(link.get("wayback_first_capture") or {}).get("snapshot_url", "") or link.get("url", "")],
+            )
+        )
+    outlets = covered
+    if len(outlets) >= BROAD_COVERAGE_OUTLETS:
+        item = make_item(
+            "coverage_broad",
+            "osint_text",
+            f"نشرت القصة نفسها {len(outlets)} جهات مستقلة قرب التاريخ المزعوم.",
+            urls=[o.get("url", "") for o in outlets],
+        )
+        items.append(_apply_source_bias(item, [{"url": o.get("url")} for o in outlets]))
+    return items
+
+
 def _osint_items(report: Dict[str, Any]) -> List[EvidenceItem]:
+    if report.get("mode") == "text":
+        return _story_items(report)
     items: List[EvidenceItem] = []
     for match in report.get("factcheck_image_matches") or []:
         kind = rating_kind(str(match.get("rating") or ""), str(match.get("title") or ""))

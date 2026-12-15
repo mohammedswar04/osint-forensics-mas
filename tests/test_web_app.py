@@ -79,3 +79,19 @@ def test_words_filter_escapes_html():
 def test_safe_url_only_allows_http():
     assert web_app.safe_url("javascript:alert(1)") == ""
     assert web_app.safe_url("https://example.org/a") == "https://example.org/a"
+
+
+def test_image_check_box_is_off_by_default(client, monkeypatch):
+    seen = {}
+
+    def fake_start_job(**kwargs):
+        seen.update(kwargs)
+        return jobs.Job(job_id="c" * 32, use_red_team=True)
+
+    monkeypatch.setattr(jobs, "start_job", fake_start_job)
+    html = client.get("/investigate").get_data(as_text=True)
+    assert 'name="image_check"' in html and 'name="image_check" checked' not in html
+    client.post("/investigate", data={"mode": "url", "url": "https://example.org/post", "claim": "x"})
+    assert seen["image_check"] is False
+    client.post("/investigate", data={"mode": "url", "url": "https://example.org/post", "claim": "x", "image_check": "on"})
+    assert seen["image_check"] is True

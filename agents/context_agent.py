@@ -155,8 +155,19 @@ def _prompt(state: InvestigationState, reference: date) -> str:
     )
 
 
-def _default_context(reason: str) -> Dict[str, Any]:
+IMAGE_NOT_REQUESTED_AR = "لم يطلب المستخدم فحص الصورة، فيُتحقق من النص وحده."
+
+
+def _without_image_check(checks: Dict[str, Dict[str, Any]]) -> None:
+    """The user did not ask for the image check: pixel forensics does not run (OSINT runs on the text)."""
+    checks["forensics"] = {"run": False, "reason_ar": IMAGE_NOT_REQUESTED_AR, "interpretation_ar": ""}
+
+
+def _default_context(reason: str, image_check: bool = True) -> Dict[str, Any]:
     note = "تعذّر تحليل الموقف آلياً، فشُغّلت كل الفحوص وتُقرأ نتائجها بالطريقة المعتادة."
+    checks = {name: {"run": True, "reason_ar": note, "interpretation_ar": ""} for name in AGENTS}
+    if not image_check:
+        _without_image_check(checks)
     return {
         "status": "default",
         "reason": reason,
@@ -171,14 +182,15 @@ def _default_context(reason: str) -> Dict[str, Any]:
         "key_questions_ar": ["هل الصورة أصلية وغير معدلة؟", "هل تعود الصورة فعلاً إلى الحدث والزمان المذكورين في الادعاء؟"],
         "expectations_ar": [],
         "false_positive_harm": "low",
-        "checks": {name: {"run": True, "reason_ar": note, "interpretation_ar": ""} for name in AGENTS},
-        "checks_run": list(AGENTS),
+        "checks": checks,
+        "checks_run": [name for name in AGENTS if checks[name]["run"]],
+        "image_check": image_check,
         "facts_ar": [],
         "summary_ar": note,
     }
 
 
-def apply_routing_rules(ctx: CaseContext, user_image_role: Optional[str] = None) -> Dict[str, Any]:
+def apply_routing_rules(ctx: CaseContext, user_image_role: Optional[str] = None, image_check: bool = True) -> Dict[str, Any]:
     """Turn the model's proposal into the routing decision, with fixed rules on top.
 
     ``user_image_role`` is the role the user chose in the form; it replaces the model's.
@@ -209,6 +221,9 @@ def apply_routing_rules(ctx: CaseContext, user_image_role: Optional[str] = None)
         if not checks[name]["run"]:
             notes.append(f"rule: {name} always runs")
         checks[name]["run"] = True
+    if not image_check:
+        _without_image_check(checks)
+        notes.append("user: image check not requested -> no forensics, OSINT on the text")
 
     result.update(
         {
@@ -217,6 +232,7 @@ def apply_routing_rules(ctx: CaseContext, user_image_role: Optional[str] = None)
             "image_role_ar": IMAGE_ROLE_AR.get(ctx.image_role, ctx.image_role),
             "checks": checks,
             "checks_run": [name for name in AGENTS if checks[name]["run"]],
+            "image_check": image_check,
             "classification_uncertain": uncertain,
             "user_override": bool(override_note),
             "rule_notes": notes,
@@ -240,6 +256,7 @@ def context_agent(state: InvestigationState) -> Dict[str, Any]:
     """LangGraph node: situation analysis that routes and frames every later step."""
     reference = _reference_date(state)
     prompt = _prompt(state, reference)
+    image_check = bool(state.get("image_check", True))
     image_path = Path(state["image_path"])
     errors: List[str] = []
     case_context: Dict[str, Any]
@@ -248,13 +265,13 @@ def context_agent(state: InvestigationState) -> Dict[str, Any]:
             proposal = invoke_structured(prompt, CaseContext, image_path=image_path)
         except Exception as vision_error:
             # The text model can still classify the post from its wording alone.
-            errors.append(f"context: vision call failed, retried text-only: {type(vision_error).__name__}")
+            errors.append(f"context: vision call failed, retried text-only: {type(vision_error).__name__}: {str(vision_error)[:200]}")
             proposal = invoke_structured(prompt + "\n(The image could not be shown; judge from the text.)", CaseContext)
-        case_context = apply_routing_rules(proposal, state.get("user_image_role"))
+        case_context = apply_routing_rules(proposal, state.get("user_image_role"), image_check)
     except Exception as exc:
         logger.warning("Situation analysis failed, running every check: %s", exc)
         errors.append(f"context: {type(exc).__name__}: {str(exc)[:200]}")
-        case_context = _default_context(f"{type(exc).__name__}: {str(exc)[:200]}")
+        case_context = _default_context(f"{type(exc).__name__}: {str(exc)[:200]}", image_check)
 
     updates: Dict[str, Any] = {"case_context": case_context}
     for name in AGENTS:

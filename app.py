@@ -928,6 +928,12 @@ def input_panel(mode: str, use_da: bool) -> None:
         key="image_role",
         help="اتركه «تلقائي» ليحدده تحليل الموقف. اختر يدوياً إذا كنت تعرف دور الصورة، فيُبنى عليه اختيار الفحوص.",
     )
+    image_check = st.checkbox(
+        "افحص الصورة أيضاً (أبطأ)",
+        value=False,
+        key="image_check",
+        help="دون هذا الخيار يُتحقق من النص وحده ويُتتبَّع الخبر في المصادر المفتوحة؛ معه تُفحص الصورة: هل هي مولّدة أو معدّلة، وهل تعود فعلاً لهذا الخبر.",
+    )
     if not st.button("🔎 بدء التحقيق", type="primary", key="start"):
         return
 
@@ -955,6 +961,7 @@ def input_panel(mode: str, use_da: bool) -> None:
         st.error(f"خطأ غير متوقع أثناء استيعاب المدخل: {type(exc).__name__}: {exc}")
         return
     state["user_image_role"] = image_role or None
+    state["image_check"] = bool(image_check)
     run_live_investigation(state, use_da)  # type: ignore[arg-type]
 
 

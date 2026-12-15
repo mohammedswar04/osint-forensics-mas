@@ -174,8 +174,8 @@ def _gather_sources(claim: CheckableClaim, errors: List[str]) -> Tuple[List[Dict
     return ordered[:MAX_SOURCES_PER_CLAIM], any_success
 
 
-def _wikidata_death_date(name_en: str) -> Tuple[Optional[str], Optional[date]]:
-    """Wikidata id and date of death (P570) of the first human (P31 = Q5) matching ``name_en``."""
+def _wikidata_people(name_en: str) -> List[Tuple[str, Optional[date]]]:
+    """Every human (P31 = Q5) among the top search matches for ``name_en``, with their death date (P570)."""
     found = json.loads(
         http_get(
             WIKIDATA_API,
@@ -184,7 +184,7 @@ def _wikidata_death_date(name_en: str) -> Tuple[Optional[str], Optional[date]]:
         ).decode("utf-8")
     ).get("search") or []
     if not found:
-        return None, None
+        return []
     ids = [item["id"] for item in found]
     entities = json.loads(
         http_get(
@@ -200,43 +200,58 @@ def _wikidata_death_date(name_en: str) -> Tuple[Optional[str], Optional[date]]:
             for st in (entity.get("claims") or {}).get(prop, [])
         ]
 
+    people: List[Tuple[str, Optional[date]]] = []
     for entity_id in ids:
         entity = entities.get(entity_id) or {}
         if not any(isinstance(v, dict) and v.get("id") == "Q5" for v in values(entity, "P31")):
             continue
+        died: Optional[date] = None
         for value in values(entity, "P570"):
             stamp = str((value or {}).get("time") or "").lstrip("+")
             try:
-                return entity_id, date.fromisoformat(stamp[:10])
+                died = date.fromisoformat(stamp[:10])
+                break
             except ValueError:
                 continue
-        return entity_id, None
-    return None, None
+        people.append((entity_id, died))
+    return people
+
+
+def _contradicts(check: EntityCheck, died: Optional[date], event: Optional[date]) -> bool:
+    if died is None or event is None:
+        return False
+    if check.assertion == "alive_at_event":
+        return (event - died).days > 1
+    return abs((event - died).days) > DEATH_DATE_TOLERANCE_DAYS
 
 
 def check_entities(checks: List[EntityCheck], errors: List[str]) -> List[Dict[str, Any]]:
-    """Contradictions between the post and Wikidata about people it names."""
+    """Contradictions between the post and Wikidata about people it names.
+
+    A name several people share ("Charles III": kings of the UK, Spain, Naples...) contradicts the
+    post only when every one of them does; otherwise the post may mean one that it fits (found
+    2026-12-15: the UK king was matched to Charles III of Spain, who died in 1788).
+    """
     results: List[Dict[str, Any]] = []
     for check in checks[:MAX_ENTITY_CHECKS]:
         try:
-            entity_id, died = _wikidata_death_date(check.name_en)
+            people = _wikidata_people(check.name_en)
         except Exception as exc:
             errors.append(f"wikidata '{check.name_en[:30]}': {type(exc).__name__}")
             continue
-        if entity_id is None:
+        if not people:
             continue
         event = None
         try:
             event = date.fromisoformat(check.event_date[:10]) if check.event_date else None
         except ValueError:
             event = None
-        contradiction = False
+        contradiction = all(_contradicts(check, died, event) for _, died in people)
+        entity_id, died = people[0]
         explanation = ""
-        if check.assertion == "alive_at_event" and died is not None and event is not None and (event - died).days > 1:
-            contradiction = True
+        if contradiction and check.assertion == "alive_at_event":
             explanation = f"المنشور يُظهر {check.name_en} في حدث بتاريخ {event}، بينما تسجّل ويكي بيانات تاريخ الوفاة {died}."
-        elif check.assertion == "died" and died is not None and event is not None and abs((event - died).days) > DEATH_DATE_TOLERANCE_DAYS:
-            contradiction = True
+        elif contradiction:
             explanation = f"المنشور يذكر وفاة {check.name_en} في {event}، بينما تسجّل ويكي بيانات تاريخ الوفاة {died}."
         results.append(
             {
@@ -244,6 +259,7 @@ def check_entities(checks: List[EntityCheck], errors: List[str]) -> List[Dict[st
                 "assertion": check.assertion,
                 "event_date": event.isoformat() if event else None,
                 "wikidata_death_date": died.isoformat() if died else None,
+                "same_name_people": len(people),
                 "contradiction": contradiction,
                 "explanation_ar": explanation,
                 "url": f"https://www.wikidata.org/wiki/{entity_id}",

@@ -89,5 +89,6 @@ WeasyPrint needs the Pango/GTK system libraries. Without them the report downloa
 - [design.md](design.md): بنية LangGraph ومخطط الحالة ومنطق الكاش وتحليل الموقف.
 
 ## ملاحظات · Notes
+- فحص الصورة اختياري: ضع علامة على «افحص الصورة أيضاً» لتشغيله. دونه يُتحقق من النص وتُتتبَّع القصة في المصادر المفتوحة فقط، وهو أسرع. The image check is optional (box "افحص الصورة أيضاً", off by default); without it the text is verified and the story is traced by OSINT.
 - كل الدرجات الجنائية تقديرات احتمالية وليست أحكاماً قاطعة.
 - الخطان العربيان Amiri وCairo في `exporter/fonts/` مرخّصان بـ SIL Open Font License، وملفا الرخصة مرفقان معهما.

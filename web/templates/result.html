@@ -6,6 +6,7 @@
   <div class="verdict-meta">
     {% if ctx.case.from_cache %}<span class="tag">من الذاكرة المؤقتة</span>{% endif %}
     {% if ctx.case.is_demo %}<span class="tag">حالة توضيحية</span>{% endif %}
+    {% if not v.image_checked %}<span class="tag">لم تُفحص الصورة</span>{% endif %}
     {% if v.changed_by_red_team %}<span class="tag">غيّره الفريق الأحمر من «{{ v.initial_guess_ar }}»</span>{% endif %}
   </div>
   <h1 class="verdict-word split">{{ v.label_ar | words }}</h1>
@@ -139,7 +140,25 @@
 
   <div class="tabpanel" role="tabpanel" id="t-sources" aria-labelledby="b-sources" hidden>
     {% set o = ctx.osint %}
-    {% if o.status == "skipped" %}<p>لم يُشغَّل البحث في المصادر المفتوحة: {{ o.skip_reason }}</p>{% else %}
+    {% if o.status == "skipped" %}<p>لم يُشغَّل البحث في المصادر المفتوحة: {{ o.skip_reason }}</p>
+    {% elif o.mode == "text" and o.story %}{% set st = o.story %}
+    <p class="note">لم تُفحص الصورة، فتتبّعت المصادر المفتوحة الخبر نفسه: متى ظهر أول مرة، ومن نشره، ومتى ظهر رابط المنشور.</p>
+    <div class="figures">
+      <div><b dir="ltr">{{ st.earliest_date or "غير معروف" }}</b><span>أقدم تقرير عن القصة نفسها{% if st.earliest_outlet %} ({{ st.earliest_outlet }}){% endif %}</span></div>
+      <div><b>{{ st.coverage_count }}</b><span>جهات مستقلة نشرتها خلال {{ st.coverage_window }} أيام من {{ st.compared_to or "تاريخ المنشور" }}</span></div>
+      <div><b dir="ltr">{{ st.link_first_seen or ("—" if not st.link_present else "غير معروف") }}</b><span>أول ظهور لرابط المنشور{% if st.link_earlier %} (قبل التاريخ المزعوم){% endif %}</span></div>
+    </div>
+    {% if st.reports %}
+    <ul class="sources">
+      {% for r in st.reports %}
+      <li><a href="{{ r.url | safe_url }}" target="_blank" rel="noopener noreferrer">{{ r.title }}</a>
+        <span>{{ r.outlet or "—" }}، بتاريخ <bdi>{{ r.date or "غير معروف" }}</bdi>. تصنيف AllSides: {{ r.bias_ar }}.</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p>لم يُعثر على تقرير آخر يروي القصة نفسها. هذا قيد على البحث، لا دليل على كذب الخبر.</p>{% endif %}
+    {% if st.link_wayback_url %}<p class="note"><a href="{{ st.link_wayback_url | safe_url }}" target="_blank" rel="noopener noreferrer">أول نسخة مؤرشفة لرابط المنشور</a></p>{% endif %}
+    {% if o.summary %}<p><b>الخلاصة:</b> {{ o.summary }}</p>{% endif %}
+    {% else %}
     <div class="figures">
       <div><b dir="ltr">{{ o.earliest_date or "غير معروف" }}</b><span>أقدم ظهور مؤكد للصورة</span></div>
       <div><b dir="ltr">{{ o.claimed_date or "غير محدد" }}</b><span>تاريخ الحدث كما يزعمه المنشور</span></div>

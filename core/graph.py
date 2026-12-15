@@ -25,7 +25,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from agents import failed_report, get_shared_cache_manager
 from agents.claim_agent import claim_agent
-from agents.context_agent import context_agent
+from agents.context_agent import IMAGE_NOT_REQUESTED_AR, context_agent, skipped_report
 from agents.decision import decision_agent, red_team_agent, report_agent
 from agents.forensics_agent import forensics_agent
 from agents.osint_agent import osint_agent
@@ -93,7 +93,9 @@ def cache_lookup(state: InvestigationState, *, use_cache: bool = True) -> Dict[s
         updates["evidence_log"] = ["cache: lookup bypassed (use_cache=False)"]
         return updates
     try:
-        cached = get_shared_cache_manager().check_cache(image_path, state["claim_text"])
+        cached = get_shared_cache_manager().check_cache(
+            image_path, state["claim_text"], image_check=bool(state.get("image_check", True))
+        )
     except Exception as exc:
         logger.warning("Cache lookup failed, continuing as a miss: %s", exc)
         updates["errors"] = [f"cache_lookup: {type(exc).__name__}: {exc}"]
@@ -121,6 +123,13 @@ def route_after_cache_to_agents(state: InvestigationState) -> Union[str, List[st
 def route_after_context(state: InvestigationState) -> List[str]:
     """Fan out to the agents the situation analysis selected."""
     return selected_agent_nodes(state.get("case_context") or {})
+
+
+def _forensics_on_request(state: InvestigationState) -> Dict[str, Any]:
+    """Pixel forensics runs only when the user asked for the image check (also without context)."""
+    if not state.get("image_check", True):
+        return {"forensics_report": skipped_report("forensics", IMAGE_NOT_REQUESTED_AR)}
+    return forensics_agent(state)
 
 
 def _guard(name: str, report_key: str, func: Callable[[InvestigationState], Dict[str, Any]]) -> Callable[[InvestigationState], Dict[str, Any]]:
@@ -180,7 +189,7 @@ def build_forensic_graph(
             return {"errors": [f"report: {type(exc).__name__}: {exc}"]}
 
     graph.add_node(CACHE_NODE, cache_node)
-    graph.add_node(FORENSICS_NODE, _guard("forensics", "forensics_report", forensics_agent))
+    graph.add_node(FORENSICS_NODE, _guard("forensics", "forensics_report", _forensics_on_request))
     graph.add_node(OSINT_NODE, _guard("osint", "osint_report", osint_agent))
     graph.add_node(CLAIM_NODE, _guard("claim", "claim_report", claim_agent))
     graph.add_node(DECISION_NODE, decision_node)

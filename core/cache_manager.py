@@ -142,7 +142,7 @@ class ForensicCacheManager:
 
     # Lookup ----------------------------------------------------------------------------
 
-    def _find_match(self, phash: str, embedding: list[float]) -> Optional[CacheMatch]:
+    def _find_match(self, phash: str, embedding: list[float], image_check: bool = True) -> Optional[CacheMatch]:
         if self._collection.count() == 0:
             return None
         records = self._collection.get(include=["metadatas", "embeddings"])
@@ -158,6 +158,10 @@ class ForensicCacheManager:
             # A verdict from an older version of the analysis may be one a later fix corrected;
             # serving it would hide the fix. Demo fixtures are hand-made and always allowed.
             if str(meta.get("pipeline_version") or "") != PIPELINE_VERSION and not meta.get("is_demo_fixture"):
+                continue
+            # A text-only verdict must not answer a request that asked for the image check, and
+            # the other way round. Records from before the option existed checked the image.
+            if bool(meta.get("image_check", True)) != image_check:
                 continue
             stored_phash = str(meta.get("image_phash") or "")
             distance: Optional[int] = None
@@ -184,7 +188,7 @@ class ForensicCacheManager:
         distance = match.hamming_distance if match.hamming_distance is not None else 65
         return (distance, -match.cosine_similarity)
 
-    def check_cache(self, image_path: Path, claim_text: str) -> Optional[InvestigationState]:
+    def check_cache(self, image_path: Path, claim_text: str, image_check: bool = True) -> Optional[InvestigationState]:
         """Return the stored investigation with ``cache_hit=True``, or ``None`` on a miss.
 
         Makes no LLM or network call.
@@ -193,7 +197,7 @@ class ForensicCacheManager:
         image_path = Path(image_path)
         phash = self.compute_phash(image_path)
         embedding = self.embed_claim(claim_text)
-        match = self._find_match(phash, embedding)
+        match = self._find_match(phash, embedding, image_check)
         elapsed_ms = (time.perf_counter() - started) * 1000
         if match is None:
             logger.info("Cache miss (pHash=%s, %.1f ms)", phash, elapsed_ms)
@@ -263,6 +267,7 @@ class ForensicCacheManager:
                 state.get(key, default), ensure_ascii=False, default=str
             )
         metadata["is_demo_fixture"] = bool(state.get("is_demo_fixture", False))
+        metadata["image_check"] = bool(state.get("image_check", True))
         metadata["pipeline_version"] = PIPELINE_VERSION
         metadata["verdict_category"] = str((state.get("final_verdict") or {}).get("category", ""))
         metadata["created_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -283,6 +288,7 @@ class ForensicCacheManager:
                 logger.warning("Corrupt JSON in cached field %s; using an empty value", key)
                 state[key] = default
         state["is_demo_fixture"] = bool(metadata.get("is_demo_fixture", False))
+        state["image_check"] = bool(metadata.get("image_check", True))
         state["cache_hit"] = False
         return InvestigationState(**state)  # type: ignore[typeddict-item]
 

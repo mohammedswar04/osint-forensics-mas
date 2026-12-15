@@ -227,6 +227,43 @@ def _osint_context(report: Mapping[str, Any]) -> Dict[str, Any]:
         "reverse_search": _as_dict(report.get("reverse_search")),
         "summary": report.get("summary") or report.get("summary_ar"),
         "limitations": report.get("limitations_ar"),
+        "mode": report.get("mode") or "image",
+        "story": _story_context(report) if report.get("mode") == "text" else None,
+    }
+
+
+def _story_context(report: Mapping[str, Any]) -> Dict[str, Any]:
+    """OSINT on the text: same-story reports, coverage with outlet bias, the post link's origin."""
+    def entry(r: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+        url = _safe_url(r.get("url"))
+        if not url:
+            return None
+        bias = _as_dict(r.get("bias"))
+        return {
+            "title": r.get("title") or url,
+            "url": url,
+            "outlet": r.get("outlet") or "",
+            "date": _date_text(r.get("date")),
+            "bias_ar": bias.get("rating_ar") if bias.get("rated") else "غير مصنّفة",
+        }
+
+    reports = [e for e in (entry(_as_dict(r)) for r in report.get("same_story_reports") or []) if e]
+    earliest = _as_dict(report.get("earliest_report"))
+    coverage = _as_dict(report.get("coverage"))
+    link = _as_dict(report.get("link_origin"))
+    wayback = _as_dict(link.get("wayback_first_capture"))
+    return {
+        "reports": reports,
+        "earliest_date": _date_text(earliest.get("date")),
+        "earliest_outlet": earliest.get("outlet") or "",
+        "earlier_count": len(report.get("earlier_reports") or []),
+        "coverage_count": int(coverage.get("count") or 0),
+        "coverage_window": int(coverage.get("window_days") or 7),
+        "link_present": bool(link.get("present")),
+        "link_first_seen": _date_text(link.get("first_seen")),
+        "link_wayback_url": _safe_url(wayback.get("snapshot_url")),
+        "link_earlier": bool(link.get("earlier")),
+        "compared_to": _date_text(report.get("compared_to")),
     }
 
 
@@ -464,6 +501,7 @@ def build_report_context(state: Mapping[str, Any]) -> Dict[str, Any]:
     matrix = _matrix_context(state)
     initial = matrix["before_red_team"]
     input_type = state.get("input_type")
+    image_checked = bool(state.get("image_check", True))
 
     return {
         "case": {
@@ -480,7 +518,9 @@ def build_report_context(state: Mapping[str, Any]) -> Dict[str, Any]:
         },
         "verdict": {
             "category": category,
-            "label_ar": verdict_label_ar(category),
+            "label_ar": verdict_label_ar(category)
+            + (" (النص فقط)" if category == Verdict.AUTHENTIC.value and not image_checked else ""),
+            "image_checked": image_checked,
             "tone": VERDICT_TONES.get(category, "amber"),
             "risk_pct": int(min(max(int(final.get("risk_score") or 0), 0), 100)),
             "confidence_pct": _pct(final.get("confidence")) or 0,

@@ -62,6 +62,18 @@ NODE_DONE_MESSAGES: Dict[str, str] = {
     DECISION_NODE: "حُسب الحكم من مصفوفة الأدلة بالقواعد الثابتة.",
     REPORT_NODE: "كُتب التقرير العربي.",
 }
+# Steps inside the OSINT node (agents/osint_graph.py), shown in the progress log as they finish.
+OSINT_STEP_MESSAGES: Dict[str, str] = {
+    "osint_plan": "المصادر المفتوحة: خُطّطت عبارات البحث بالعربية والإنجليزية.",
+    "osint_search_ar": "المصادر المفتوحة: انتهى البحث العربي في الويب والأخبار.",
+    "osint_search_en": "المصادر المفتوحة: انتهى البحث الإنجليزي في الويب والأخبار.",
+    "osint_gdelt": "المصادر المفتوحة: انتهى البحث في أرشيف أخبار GDELT.",
+    "osint_image_text": "المصادر المفتوحة: قُرئ النص الظاهر في الصورة وبُحث به.",
+    "osint_factcheck": "المصادر المفتوحة: انتهى البحث في التحقيقات المنشورة عن الصورة.",
+    "osint_link_origin": "المصادر المفتوحة: حُدّد أول ظهور لرابط المنشور في الأرشيف.",
+    "osint_image_merge": "المصادر المفتوحة: طوبقت الصور المرشحة مع صورة المنشور وأُرّخت.",
+    "osint_text_merge": "المصادر المفتوحة: جُمعت التقارير التي تروي القصة نفسها وأُرّخت.",
+}
 
 LOGIN_WALLED_HOSTS = ("facebook.com", "fb.com", "fb.watch", "instagram.com", "threads.net", "x.com", "twitter.com", "tiktok.com")
 
@@ -178,7 +190,14 @@ def _run(job: Job, state: InvestigationState, refresh_cache: bool) -> None:
     graph = build_forensic_graph(use_devils_advocate=job.use_red_team, refresh_cache=refresh_cache)
     final: Dict[str, Any] = dict(state)
     try:
-        for mode, chunk in graph.stream(state, stream_mode=["updates", "values"]):
+        for namespace, mode, chunk in graph.stream(state, stream_mode=["updates", "values"], subgraphs=True):
+            if namespace:  # a step inside the OSINT subgraph
+                if mode == "updates":
+                    with _LOCK:
+                        for step in (chunk or {}):
+                            if step in OSINT_STEP_MESSAGES:
+                                job.log.append({"node": OSINT_NODE, "text": OSINT_STEP_MESSAGES[step]})
+                continue
             if mode == "values":
                 final = dict(chunk)
                 continue
@@ -188,6 +207,10 @@ def _run(job: Job, state: InvestigationState, refresh_cache: bool) -> None:
                 with _LOCK:
                     _advance(job, node, update or {})
                     message = NODE_DONE_MESSAGES[node]
+                    if node == OSINT_NODE and ((update or {}).get("osint_report") or {}).get("mode") == "text":
+                        message = "انتهى تتبع الخبر: أقدم ظهور له، ومن نشره، ومتى ظهر رابطه أول مرة."
+                    if node == FORENSICS_NODE and ((update or {}).get("forensics_report") or {}).get("status") == "skipped":
+                        message = "لم يُطلب فحص الصورة، فتُحقق من النص وحده."
                     if node == CACHE_NODE and (update or {}).get("cache_hit"):
                         message = "القضية محفوظة مسبقاً؛ تُعرض النتيجة المخزنة دون أي استدعاء خارجي."
                     job.log.append({"node": node, "text": message})
@@ -209,6 +232,7 @@ def start_job(
     image_role: str,
     use_red_team: bool,
     refresh_cache: bool,
+    image_check: bool = False,
 ) -> Job:
     """Ingest the input now (so input errors surface in the form) and run the graph in a thread.
 
@@ -228,6 +252,7 @@ def start_job(
     except IngestionError as exc:
         raise ValueError(ingestion_error_message(url, exc)) from exc
     state["user_image_role"] = image_role or None  # type: ignore[typeddict-unknown-key]
+    state["image_check"] = image_check
     job = Job(job_id=uuid.uuid4().hex, use_red_team=use_red_team)
     job.nodes = {n: "pending" for n in graph_node_names(use_red_team)}
     job.nodes[CACHE_NODE] = "running"
