@@ -89,9 +89,62 @@ _USER_AGENT = (
 )
 _WHITESPACE_RE = re.compile(r"\s+")
 
+# Social platforms answer anonymous requests with a login page that has valid OpenGraph
+# tags (title, description, promo image). Without these checks that page is analysed as
+# if it were the post. Path markers are matched against the final URL after redirects.
+_LOGIN_PATH_MARKERS: Tuple[str, ...] = (
+    "/login",
+    "login.php",
+    "/checkpoint",
+    "/accounts/login",
+    "/i/flow/login",
+    "/authwall",
+    "/signin",
+    "/sign_in",
+    "/uas/login",
+)
+_LOGIN_TEXT_RE = re.compile(
+    "|".join(
+        (
+            r"\blog\s*in(?:to)?\s+(?:to\s+)?(?:facebook|instagram|x|twitter|linkedin|threads|tiktok)\b",
+            r"\bfacebook\s*[-–—|]\s*log\s*in\b",
+            r"\blog\s*in\s+or\s+sign\s+up\b",
+            r"\bsign\s*in\s+to\s+continue\b",
+            r"\blogin\s*[•·]\s*instagram\b",
+            r"\bsee\s+posts,\s+photos\s+and\s+more\s+on\s+facebook\b",
+            r"تسجيل\s+الدخول\s+(?:إلى|الى)\s+(?:فيسبوك|فيس\s*بوك|إنستغرام|انستغرام|إكس|تويتر)",
+            r"(?:سجّل|سجل)\s+(?:الدخول|دخولك)\s+(?:إلى|الى)\s+(?:فيسبوك|فيس\s*بوك)",
+        )
+    ),
+    re.IGNORECASE,
+)
+
 
 class IngestionError(Exception):
     """Raised when an input cannot be turned into a usable, sanitized image."""
+
+
+class LoginWallError(IngestionError):
+    """Raised when every scraper reached a login page instead of the post itself."""
+
+
+def detect_login_wall(found: Dict[str, Any]) -> Optional[str]:
+    """Return why ``found`` (one scraper's metadata) looks like a login page, or ``None``.
+
+    Checks the final URL after redirects and the canonical URL for login paths, then the
+    title and description for the wording platforms use on their login pages.
+    """
+    for key in ("final_url", "canonical_url"):
+        path = urlparse(str(found.get(key) or "")).path.lower()
+        for marker in _LOGIN_PATH_MARKERS:
+            if marker in path:
+                return f"{key} path contains {marker!r}"
+    for key in ("title", "description"):
+        text = str(found.get(key) or "")
+        match = _LOGIN_TEXT_RE.search(text)
+        if match:
+            return f"{key} reads like a login page ({match.group(0)!r})"
+    return None
 
 
 def detect_language(text: str) -> Language:
@@ -299,7 +352,7 @@ class MediaIngestor:
         if urlparse(url).scheme not in {"http", "https"} or not urlparse(url).netloc:
             raise IngestionError(f"Only http(s) URLs are supported: {url!r}")
 
-        metadata: Dict[str, Any] = {"image_candidates": [], "scrapers_tried": []}
+        metadata: Dict[str, Any] = {"image_candidates": [], "scrapers_tried": [], "login_walls": []}
         for name, scraper in (
             ("requests", self._scrape_with_requests),
             ("yt-dlp", self._scrape_with_ytdlp),
@@ -313,11 +366,22 @@ class MediaIngestor:
             except Exception as exc:
                 logger.warning("Scraper %s failed for %s: %s: %s", name, url, type(exc).__name__, exc)
                 continue
+            wall = detect_login_wall(found)
+            if wall:
+                # Its title, description and image belong to the login page, not the post.
+                logger.warning("Scraper %s reached a login page for %s: %s", name, url, wall)
+                metadata["login_walls"].append(f"{name}: {wall}")
+                continue
             self._merge_metadata(metadata, found)
             if found.get("image_candidates") and "scraper_used" not in metadata:
                 metadata["scraper_used"] = name
 
         if not metadata["image_candidates"]:
+            if metadata["login_walls"]:
+                raise LoginWallError(
+                    f"{url} requires login; the post is not publicly reachable "
+                    f"({'; '.join(metadata['login_walls'])})"
+                )
             raise IngestionError(f"No image could be found at {url}")
 
         claim = self._normalize_claim(custom_claim or "") or self._claim_from_metadata(metadata)
@@ -328,7 +392,7 @@ class MediaIngestor:
 
         case_id, case_dir = self.create_case_workspace()
         original_path, chosen_url = self._download_best_image(
-            metadata["image_candidates"], url, case_dir
+            metadata["image_candidates"], url, case_dir, rendered=metadata.get("rendered_images") or ()
         )
         metadata["downloaded_image_url"] = chosen_url
         return self._finalize(case_id, case_dir, original_path, claim, "url", url, metadata)
@@ -423,13 +487,16 @@ class MediaIngestor:
             if response.status_code >= 400:
                 raise IngestionError(f"HTTP {response.status_code}")
             content_type = response.headers.get("Content-Type", "").lower()
+            final_url = response.url or url
             if content_type.startswith("image/"):
-                return {"image_candidates": [url]}
+                return {"image_candidates": [url], "final_url": final_url}
             body = self._read_capped(response.iter_content(65536), MAX_HTML_BYTES)
             # requests assumes ISO-8859-1 when no charset is declared, which garbles Arabic;
             # only trust a declared charset and let BeautifulSoup detect the rest.
             declared_charset = response.encoding if "charset=" in content_type else None
-        return self._parse_html_metadata(body, url, declared_charset)
+        metadata = self._parse_html_metadata(body, final_url, declared_charset)
+        metadata["final_url"] = final_url
+        return metadata
 
     @staticmethod
     def _parse_html_metadata(
@@ -546,13 +613,17 @@ class MediaIngestor:
                 except PlaywrightTimeoutError:
                     logger.info("Page %s still loading after grace period; reading what rendered", url)
                 html = page.content()
+                final_url = page.url or url
                 rendered_images: List[str] = page.evaluate(_LARGEST_IMAGES_JS) or []
             finally:
                 browser.close()
-        metadata = self._parse_html_metadata(html, url)
-        metadata["image_candidates"] = list(metadata["image_candidates"]) + [
-            urljoin(url, src) for src in rendered_images if src
-        ]
+        metadata = self._parse_html_metadata(html, final_url)
+        # Rendered images include other posts, ads and suggestions shown on the same page, so
+        # they are only a fallback for pages that declare no image of their own.
+        rendered = [urljoin(final_url, src) for src in rendered_images if src]
+        metadata["image_candidates"] = list(metadata["image_candidates"]) + rendered
+        metadata["rendered_images"] = rendered
+        metadata["final_url"] = final_url
         return metadata
 
     @staticmethod
@@ -591,13 +662,17 @@ class MediaIngestor:
             return self._read_capped(response.iter_content(65536), MAX_IMAGE_BYTES)
 
     def _download_best_image(
-        self, candidates: List[str], referer: str, case_dir: Path
+        self, candidates: List[str], referer: str, case_dir: Path, rendered: Iterable[str] = ()
     ) -> Tuple[Path, str]:
-        """Download up to ``MAX_CANDIDATES`` images and keep the one with the most pixels.
+        """Download up to ``MAX_CANDIDATES`` images and keep the post's own image.
 
+        An image the page declares for itself (``og:image``, ``twitter:image``, yt-dlp
+        thumbnails) at least ``MIN_RENDERED_IMAGE_SIDE`` on each side wins over any image that
+        was only rendered on the page; within each group the one with the most pixels wins.
         Returns the saved original's path and the URL it came from.
         """
-        best: Optional[Tuple[int, bytes, str, str]] = None
+        rendered_set = set(rendered)
+        best: Optional[Tuple[Tuple[bool, int], bytes, str, str]] = None
         tried = 0
         for candidate in candidates:
             if tried >= MAX_CANDIDATES:
@@ -608,13 +683,17 @@ class MediaIngestor:
             try:
                 data = self._fetch_image_bytes(candidate, referer)
                 with Image.open(BytesIO(data)) as probe:
-                    pixels = probe.width * probe.height
+                    declared = (
+                        candidate not in rendered_set
+                        and min(probe.width, probe.height) >= MIN_RENDERED_IMAGE_SIDE
+                    )
+                    rank = (declared, probe.width * probe.height)
                     image_format = probe.format or ""
             except Exception as exc:
                 logger.info("Skipping image candidate %s: %s: %s", candidate, type(exc).__name__, exc)
                 continue
-            if best is None or pixels > best[0]:
-                best = (pixels, data, image_format, candidate)
+            if best is None or rank > best[0]:
+                best = (rank, data, image_format, candidate)
 
         if best is None:
             raise IngestionError("None of the image candidates could be downloaded")

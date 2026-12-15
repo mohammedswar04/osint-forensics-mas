@@ -1,0 +1,176 @@
+# Evidence rules (frozen 2026-12-12, before any benchmark run)
+
+The verdict is computed from these rules by `core/evidence.py` and `agents/decision.py`. They
+were written before the 20 benchmark cases were run and must not be tuned against them. Any
+later change is a separate, dated entry at the end of this file, with its reason.
+
+## Hypotheses
+
+Four hypotheses compete (five since the 2026-12-14 change below, which adds `False Claim`): `Authentic` (AUTH), `Out-of-Context` (OOC), `Digitally Manipulated`
+(DM), `AI-Generated` (AI). `Inconclusive` is not a hypothesis; it is the decision when the
+rules below do not single one out.
+
+## Evidence items
+
+Every finding becomes one item: a kind, a strength, a stance toward each hypothesis
+(`+` consistent, `-` inconsistent, `0` neutral), the source agent and the URLs it rests on.
+Strength and stance come from this table, never from a language model. Weights: strong = 3,
+moderate = 2, weak = 1.
+
+| Kind | When | Strength | AUTH | OOC | DM | AI |
+|---|---|---|---|---|---|---|
+| `factcheck_match_ai` | The image matches a published fact-check rating it AI-generated | strong | - | - | 0 | + |
+| `factcheck_match_altered` | ... rating it edited / manipulated | strong | - | 0 | + | - |
+| `factcheck_match_context` | ... rating it misleading / old / out of context | strong | -¹ | +¹ | - | - |
+| `factcheck_match_false` | ... rating it false without saying how | strong | -¹ | 0 | 0 | 0 |
+| `factcheck_match_true` | ... rating it true / correct | strong | +¹ | -¹ | - | - |
+| `earlier_copy_predates_event` | Confirmed copy older than the claimed event (time-sensitive post) | strong²/moderate | - | + | 0 | 0 |
+| `earlier_copy_different_story` | Confirmed copy published for a different person, place or event, dated more than a day before the claimed event (else the post date); an undated copy gives the weak form, a later copy gives no item | strong/weak³ | - | + | 0 | 0 |
+| `earlier_copy_consistent` | Confirmed copy telling the same story, not older than the event | moderate | + | - | 0 | 0 |
+| `visible_date_before_event` | A date read in the image is more than a day before the claimed event | moderate | - | + | 0 | 0 |
+| `generator_signature` | C2PA / IPTC `trainedAlgorithmicMedia` / generator parameters in the file | strong | - | - | 0 | + |
+| `ai_score_above_threshold` | ViT score at or above the calibrated threshold (`evaluation/calibration.json`) | moderate | - | - | 0 | + |
+| `ela_outliers` | ELA tampering score ≥ 0.5 on a JPEG original | moderate | - | - | + | 0 |
+| `geo_contradiction` | A geochrono flag (weather, time of day, sun height) | flag's own strength | - | + | 0 | 0 |
+| `sun_below_horizon` | Daylight scene while the sun is below the horizon at the claimed place and hour | moderate | - | + | 0 | 0 |
+| `landmark_not_found` | A landmark named by the vision model is not in OpenStreetMap near the claimed place | weak | - | + | 0 | 0 |
+| `landmark_found` | ... and it is there | weak | + | 0 | 0 | 0 |
+| `event_not_detected` | A claimed earthquake has no USGS record near that place and date | moderate | - | + | 0 | 0 |
+| `event_detected` | ... and there is a record | weak | + | 0 | 0 | 0 |
+| `weather_consistent` | Weather archive available and no contradiction | weak | + | 0 | 0 | 0 |
+| `statement_refuted_factcheck` | A statement in the post refuted by a fact-checker | strong | - | + | 0 | 0 |
+| `statement_refuted_news` | ... refuted only by news sources | moderate | - | + | 0 | 0 |
+| `statement_supported` | ... supported by sources (moderate if one is a fact-check, else weak) | moderate/weak | + | - | 0 | 0 |
+| `wikidata_contradiction` | A fact about a named entity contradicts Wikidata | moderate | - | + | 0 | 0 |
+| `missing_exif` | No EXIF | weak | 0 | 0 | 0 | 0 |
+| `editing_software` | Editing software in EXIF | weak | 0 | 0 | 0 | 0 |
+| `platform_recompression` | Quantisation tables / size consistent with a messaging platform | weak | 0 | 0 | 0 | 0 |
+| `text_in_image` | Text read in the image (watermark, logo, sign) | weak | 0 | 0 | 0 | 0 |
+| `partial_match` | A confirmed copy matched only as a crop or a mirror of this image | weak | 0 | 0 | 0 | 0 |
+
+¹ Only when the fact-check is about the same story as this post; otherwise `0`.
+² Strong when the earliest date comes from Wayback or the page's own publication date;
+moderate when it rests only on a search engine's date hint.
+³ Strong when a copy with the other story is dated before the claimed event (else the post
+date); weak when no such copy has a date. A copy dated after it gives no item.
+
+All-neutral kinds are recorded so the report can say what was seen and why it proves nothing.
+Missing evidence (a failed agent) is not an item: it lowers confidence only.
+
+## Matrix
+
+- `I(h)` = sum of weights of items with stance `-` toward hypothesis `h`.
+- An item **supports** a false-claim hypothesis `h` (OOC, DM, AI) when its stance is `+` for `h`
+  and `-` for AUTH.
+
+## Decision
+
+1. **Guilty verdict** `h` ∈ {OOC, DM, AI} when all of these hold:
+   - its support includes one strong item, or two moderate items from different agents;
+   - `I(AUTH) − I(h) ≥ 2`;
+   - if the situation analysis marked `false_positive_harm = high`, at least one strong item.
+   If several qualify, the lowest `I(h)` wins, then the highest support weight; a remaining tie
+   gives `Inconclusive`.
+2. **Authentic** when no moderate or strong item has stance `-` toward AUTH and at least one
+   moderate or strong item has stance `+` toward AUTH.
+3. Otherwise **Inconclusive**.
+
+Risk score: `A` = weights against AUTH, `F` = weights for AUTH,
+`risk = round(100 · (A + 1) / (A + F + 2))`, then at least 60 for a guilty verdict, at most 40 for
+Authentic, and within 30–70 for Inconclusive.
+
+Confidence: guilty `min(0.95, 0.5 + 0.1 · (I(AUTH) − I(h)))`; Authentic
+`min(0.9, 0.5 + 0.1 · F)`; Inconclusive 0.3. Capped at 0.7 when any selected agent failed.
+
+## Red team
+
+Runs on the items that support the leading verdict (or, for Authentic, the items with stance `+`
+toward AUTH) whose strength is moderate or strong. For each it proposes an alternative
+explanation and may name another item that grounds it. The item is downgraded one level only
+when the grounding item exists and the pair is allowed here:
+
+| Challenged kind | Allowed grounding kinds |
+|---|---|
+| `ela_outliers` | `platform_recompression`, `text_in_image` |
+| `ai_score_above_threshold` | `platform_recompression` |
+| `earlier_copy_predates_event`, `earlier_copy_different_story` | `partial_match` (the copy matched only as a crop) |
+| `landmark_found`, `statement_supported` | none |
+
+Every other alternative is recorded in the report and changes nothing. The matrix is then
+recomputed. Without the red team (ablation mode `no_da`) nothing is downgraded.
+
+## Report
+
+The language model writes the Arabic report from the matrix and the computed verdict. It cannot
+change the verdict: a report that names another verdict is replaced by a fixed template.
+
+## Changes after freezing
+
+Every change is listed with its date and whether any benchmark result had been seen.
+
+- 2026-12-12, before any benchmark run: `event_not_detected` covers earthquakes (USGS) only.
+  NASA FIRMS was dropped because its API carries the key inside the URL, which the project's
+  key rules forbid. Strengths and stances are unchanged.
+- 2026-12-12, before any benchmark run: landmarks are looked up with OpenStreetMap Nominatim
+  (bounded to about 25 km around the claimed place) instead of Overpass, whose name search
+  timed out. The rule for `landmark_found` / `landmark_not_found` is unchanged.
+- 2026-12-13, before any benchmark run: `earlier_copy_different_story` is strong only when the
+  copy is dated more than a day before the claimed event date, or before the post date when
+  there is no claimed date. An undated copy gives a weak item (it cannot say which came first),
+  and a later copy gives no item (it is a reuse of the post's photo). Found while reviewing two
+  live Facebook posts that were both judged Out-of-Context because of a copy without a date.
+- 2026-12-14, before any benchmark run (`evaluation/results/` was empty): a fifth hypothesis,
+  `False Claim` (FC, Arabic «خبر كاذب»), for a post whose textual statement is itself false. The
+  owner defines the task as three questions: is the text true, is the image AI-generated or
+  edited, does the image belong to this post. Until now a refuted statement counted for OOC,
+  which mixed question 1 with question 3. Every kind gets an FC column, `0` unless listed:
+
+  | Kind | Strength | AUTH | OOC | DM | AI | FC |
+  |---|---|---|---|---|---|---|
+  | `statement_refuted_factcheck` | strong | - | 0 | 0 | 0 | + |
+  | `statement_refuted_news` | moderate | - | 0 | 0 | 0 | + |
+  | `statement_supported` | moderate/weak | + | 0 | 0 | 0 | - |
+  | `wikidata_contradiction` | moderate | - | 0 | 0 | 0 | + |
+  | `factcheck_match_false` | strong | -¹ | 0 | 0 | 0 | +¹ |
+  | `factcheck_match_true` | strong | +¹ | -¹ | - | - | -¹ |
+
+  FC joins the guilty set in the Decision rules (same conditions, same tie rule) and the
+  benchmark's positive class. The report states the answer to each of the three questions,
+  read from the FC, AI/DM and OOC columns (`agents.decision.three_questions`). The dataset has
+  no FC case yet, so the benchmark cannot measure this hypothesis until real cases are added.
+- 2026-12-14, before any benchmark run, at the owner's request (PIPELINE_VERSION 8):
+  1. **Geo/weather agent removed.** The kinds `geo_contradiction`, `sun_below_horizon`,
+     `landmark_found`, `landmark_not_found`, `event_detected`, `event_not_detected` and
+     `weather_consistent` no longer exist. "Does the image belong to this post" now rests on the
+     OSINT agent only.
+  2. **Facts-only text.** The text and OSINT agents read the post's facts
+     (`case_context.facts_ar`, or `core.text_facts.clean_text` without a situation analysis),
+     not the raw post with its filler and clickbait words.
+  3. **Source bias (AllSides, `core/data/allsides_ratings.csv`, CC BY-NC 4.0).** A
+     `statement_refuted_*` or `statement_supported` item is downgraded one step when every
+     source citing it is rated Left or Right. Center, Lean, Mixed and unrated sources change
+     nothing; no outlet is ever given an invented rating.
+  4. **Risk score.** The old formula (`round(100·(A+1)/(A+F+2))` clamped by verdict) is replaced
+     by one fixed weighted formula (`core/risk.py`), not clamped by the verdict:
+
+     `risk = round(100 × Σ wᵢ·sᵢ / Σ wᵢ)` over the checked axes.
+
+     | Axis | Weight | Score sᵢ |
+     |---|---|---|
+     | Text truth | 0.40 | refuted: strong 1.0, moderate 0.8, weak 0.6; unverified or disputed 0.5; supported: weak 0.3, moderate 0.15, strong 0.0 |
+     | Image AI-generated or edited | 0.25 | ai / edited: 1.0, 0.8, 0.6 by strength; no sign 0.2 |
+     | Image belongs to the post | 0.25 | contradicted 1.0, 0.8, 0.6; unknown or disputed 0.5; consistent 0.3, 0.15, 0.0 |
+     | Publishing outlet's bias (AllSides) | 0.10 | Center 0.0; Lean Left / Lean Right / Mixed 0.5; Left / Right 1.0 |
+
+     An axis that was not checked (failed agent, upload without a URL, outlet not in AllSides) is
+     left out and the other weights are renormalised. The weights were chosen with the owner and
+     are not tuned on the benchmark. The verdict rules above are unchanged.
+  5. **Updated pages do not date an image.** Found in the first live run after the changes above
+     (a BBC article judged Out-of-Context because a 2017 "royal Christmas cards over the years"
+     gallery, last modified in 2025, held the 2026 card). When a page's last-modified date is more
+     than 30 days after its first publication date (htmldate), its first date, its URL's first
+     Wayback capture and the search date hint no longer date the image: the copy is undated, so a
+     different-story label gives only the weak, undated item. The story check also labels a page
+     that collects items over time (gallery, roundup, list, archive, live page) `unknown` unless
+     its text ties the photo to another person or event. This fixes a dating error; it was not
+     tuned on benchmark cases. (PIPELINE_VERSION 9.)

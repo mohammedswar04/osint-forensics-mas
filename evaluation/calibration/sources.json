@@ -1,0 +1,807 @@
+{
+  "source": "Wikimedia Commons",
+  "seed": 20261212,
+  "recompression": "longest side 1600px, JPEG quality 70, metadata removed",
+  "images": [
+    {
+      "file": "real/real-001.jpg",
+      "label": "real",
+      "commons_title": "File:Auto 2024, Zurich (PANA0682).jpg",
+      "category": "Category:Quality images of people",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Auto_2024,_Zurich_(PANA0682).jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Matti Blume",
+      "date": "2024-11-06"
+    },
+    {
+      "file": "real/real-002.jpg",
+      "label": "real",
+      "commons_title": "File:2014 Stepanakert, Budynek Związku Bojowników o Wolność Arcachu.jpg",
+      "category": "Category:Quality images of buildings",
+      "page_url": "https://commons.wikimedia.org/wiki/File:2014_Stepanakert,_Budynek_Zwi%C4%85zku_Bojownik%C3%B3w_o_Wolno%C5%9B%C4%87_Arcachu.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Marcin Konsek",
+      "date": "2014-06-17 14:13"
+    },
+    {
+      "file": "real/real-003.jpg",
+      "label": "real",
+      "commons_title": "File:Negombo, Greens Road, 2025-07 CN-02.jpg",
+      "category": "Category:Quality images of streets",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Negombo,_Greens_Road,_2025-07_CN-02.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Steffen Schmitz (more photos)",
+      "date": "2025-07-15"
+    },
+    {
+      "file": "real/real-004.jpg",
+      "label": "real",
+      "commons_title": "File:Alon Ben David.jpg",
+      "category": "Category:Quality images of people",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Alon_Ben_David.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Channel10israel",
+      "date": "Taken on 1 January 2013, 17:17:00"
+    },
+    {
+      "file": "real/real-005.jpg",
+      "label": "real",
+      "commons_title": "File:2014 Suchum, Były budynek Rady Ministrów Radzieckiej Abchazji (07).jpg",
+      "category": "Category:Quality images of buildings",
+      "page_url": "https://commons.wikimedia.org/wiki/File:2014_Suchum,_By%C5%82y_budynek_Rady_Ministr%C3%B3w_Radzieckiej_Abchazji_(07).jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Hons084",
+      "date": "2014-05-30 10:16"
+    },
+    {
+      "file": "real/real-006.jpg",
+      "label": "real",
+      "commons_title": "File:Cambio de la guardia, Anıtkabir, Ankara, Turquía, 2024-10-03, DD 05.jpg",
+      "category": "Category:Quality images of people",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Cambio_de_la_guardia,_An%C4%B1tkabir,_Ankara,_Turqu%C3%ADa,_2024-10-03,_DD_05.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Diego Delso",
+      "date": "2024-10-03 12:14:55"
+    },
+    {
+      "file": "real/real-007.jpg",
+      "label": "real",
+      "commons_title": "File:2022-05-13 Bahnradsport, Steherrennen, Sparkasse Steher Grand Prix 1DX 8860 by Stepro.jpg",
+      "category": "Category:Quality images of people",
+      "page_url": "https://commons.wikimedia.org/wiki/File:2022-05-13_Bahnradsport,_Steherrennen,_Sparkasse_Steher_Grand_Prix_1DX_8860_by_Stepro.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Steffen Prößdorf",
+      "date": "2022-05-13"
+    },
+    {
+      "file": "real/real-008.jpg",
+      "label": "real",
+      "commons_title": "File:Cologne Germany Cologne-Gay-Pride-2016 Parade-025.jpg",
+      "category": "Category:Quality images of people",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Cologne_Germany_Cologne-Gay-Pride-2016_Parade-025.jpg",
+      "license": "CC BY-SA 3.0",
+      "author": "CEphoto, Uwe Aranas",
+      "date": "2016-07-03"
+    },
+    {
+      "file": "real/real-009.jpg",
+      "label": "real",
+      "commons_title": "File:Beale Street (03076p).jpg",
+      "category": "Category:Quality images of streets",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Beale_Street_(03076p).jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Rhododendrites",
+      "date": "2025-10-10 13:23:09"
+    },
+    {
+      "file": "real/real-010.jpg",
+      "label": "real",
+      "commons_title": "File:Campamento de ganado de la tribu Mundari, Terekeka, Sudán del Sur, 2024-01-30, DD 37.jpg",
+      "category": "Category:Quality images of people",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Campamento_de_ganado_de_la_tribu_Mundari,_Terekeka,_Sud%C3%A1n_del_Sur,_2024-01-30,_DD_37.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Diego Delso",
+      "date": "2024-01-30 05:30:30"
+    },
+    {
+      "file": "real/real-011.jpg",
+      "label": "real",
+      "commons_title": "File:2014 Stepanakert, Budynek Ministerstwa Spraw Zagranicznych Republiki Górskiego Karabachu (02).jpg",
+      "category": "Category:Quality images of buildings",
+      "page_url": "https://commons.wikimedia.org/wiki/File:2014_Stepanakert,_Budynek_Ministerstwa_Spraw_Zagranicznych_Republiki_G%C3%B3rskiego_Karabachu_(02).jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Marcin Konsek",
+      "date": "2014-06-17 14:29"
+    },
+    {
+      "file": "real/real-012.jpg",
+      "label": "real",
+      "commons_title": "File:Foronídeo (Phoronis australis), Anilao, Filipinas, 2023-08-23, DD 138.jpg",
+      "category": "Category:Quality images of animals",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Foron%C3%ADdeo_(Phoronis_australis),_Anilao,_Filipinas,_2023-08-23,_DD_138.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Diego Delso",
+      "date": "2023-08-23 06:31:37"
+    },
+    {
+      "file": "real/real-013.jpg",
+      "label": "real",
+      "commons_title": "File:Al Sa'a Square (DSC03620).jpg",
+      "category": "Category:Quality images of streets",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Al_Sa%27a_Square_(DSC03620).jpg",
+      "license": "CC BY 4.0",
+      "author": "Trougnouf (Benoit Brummer)",
+      "date": "2022-08-20 10:37:21"
+    },
+    {
+      "file": "real/real-014.jpg",
+      "label": "real",
+      "commons_title": "File:2014 Suchum, Dom na ulicy Łakoba.jpg",
+      "category": "Category:Quality images of buildings",
+      "page_url": "https://commons.wikimedia.org/wiki/File:2014_Suchum,_Dom_na_ulicy_%C5%81akoba.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Hons084",
+      "date": "2014-05-31 09:34"
+    },
+    {
+      "file": "real/real-015.jpg",
+      "label": "real",
+      "commons_title": "File:Araña marina (Anoplodactylus lentus), Nosy Sakatia, Madagascar, 2025-09-18, DD 14.jpg",
+      "category": "Category:Quality images of animals",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Ara%C3%B1a_marina_(Anoplodactylus_lentus),_Nosy_Sakatia,_Madagascar,_2025-09-18,_DD_14.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Diego Delso",
+      "date": "2025-09-18 08:10:46"
+    },
+    {
+      "file": "real/real-016.jpg",
+      "label": "real",
+      "commons_title": "File:Brimham Rocks MMB 13.jpg",
+      "category": "Category:Quality images of people",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Brimham_Rocks_MMB_13.jpg",
+      "license": "CC BY-SA 3.0",
+      "author": "mattbuck (category)",
+      "date": "2012-09-09 12:15:49"
+    },
+    {
+      "file": "real/real-017.jpg",
+      "label": "real",
+      "commons_title": "File:2014 Nowy Aton, Twierdza Anakopia (02).jpg",
+      "category": "Category:Quality images of buildings",
+      "page_url": "https://commons.wikimedia.org/wiki/File:2014_Nowy_Aton,_Twierdza_Anakopia_(02).jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Hons084",
+      "date": "2014-05-28 12:18"
+    },
+    {
+      "file": "real/real-018.jpg",
+      "label": "real",
+      "commons_title": "File:2013 FITA Archery World Cup - Women's individual compound - Final - 20.jpg",
+      "category": "Category:Quality images of people",
+      "page_url": "https://commons.wikimedia.org/wiki/File:2013_FITA_Archery_World_Cup_-_Women%27s_individual_compound_-_Final_-_20.jpg",
+      "license": "CC BY-SA 3.0",
+      "author": "Pierre-Yves Beaudouin",
+      "date": "2013-09-21 16:26:36"
+    },
+    {
+      "file": "real/real-019.jpg",
+      "label": "real",
+      "commons_title": "File:Foronídeo (Phoronis australis), Anilao, Filipinas, 2023-08-23, DD 165.jpg",
+      "category": "Category:Quality images of animals",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Foron%C3%ADdeo_(Phoronis_australis),_Anilao,_Filipinas,_2023-08-23,_DD_165.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Diego Delso",
+      "date": "2023-08-23 08:29:24"
+    },
+    {
+      "file": "real/real-020.jpg",
+      "label": "real",
+      "commons_title": "File:Citta del Vaticano train station 01.jpg",
+      "category": "Category:Quality images of buildings",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Citta_del_Vaticano_train_station_01.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Krzysztof Golik",
+      "date": "2018-11-15 10:17:13"
+    },
+    {
+      "file": "real/real-021.jpg",
+      "label": "real",
+      "commons_title": "File:Via Santevenere, Maratea.jpg",
+      "category": "Category:Quality images of streets",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Via_Santevenere,_Maratea.jpg",
+      "license": "CC0",
+      "author": "Bernard Gagnon",
+      "date": "2022-05-06"
+    },
+    {
+      "file": "real/real-022.jpg",
+      "label": "real",
+      "commons_title": "File:Hortus conclusum Tapestry.jpg",
+      "category": "Category:Quality images of animals",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Hortus_conclusum_Tapestry.jpg",
+      "license": "CC BY-SA 3.0",
+      "author": "This Photo was taken by Wolfgang Moroder.  \n\nFeel free to use my photos, but please mention me as the author and send me a  message. \n\n\n\nThis image is not in the public domain. Please respect the copy",
+      "date": "2013-10-26"
+    },
+    {
+      "file": "real/real-023.jpg",
+      "label": "real",
+      "commons_title": "File:Campamento de ganado de la tribu Mundari, Terekeka, Sudán del Sur, 2024-01-29, DD 29.jpg",
+      "category": "Category:Quality images of people",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Campamento_de_ganado_de_la_tribu_Mundari,_Terekeka,_Sud%C3%A1n_del_Sur,_2024-01-29,_DD_29.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Diego Delso",
+      "date": "2024-01-29 05:23:07"
+    },
+    {
+      "file": "real/real-024.jpg",
+      "label": "real",
+      "commons_title": "File:2022-01-22 Men's World Cup at 2021-22 St. Moritz–Celerina Luge World Cup and European Championships by Sandro Halank–257.jpg",
+      "category": "Category:Quality images of people",
+      "page_url": "https://commons.wikimedia.org/wiki/File:2022-01-22_Men%27s_World_Cup_at_2021-22_St._Moritz%E2%80%93Celerina_Luge_World_Cup_and_European_Championships_by_Sandro_Halank%E2%80%93257.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Sandro Halank, Wikimedia Commons",
+      "date": "2022-01-22"
+    },
+    {
+      "file": "real/real-025.jpg",
+      "label": "real",
+      "commons_title": "File:20150425 Oberhausen Impericon Festival - Andreas Dörner of Caliban 0077.jpg",
+      "category": "Category:Quality images of people",
+      "page_url": "https://commons.wikimedia.org/wiki/File:20150425_Oberhausen_Impericon_Festival_-_Andreas_D%C3%B6rner_of_Caliban_0077.jpg",
+      "license": "CC BY-SA 3.0",
+      "author": "© Markus Felix (talk to me)",
+      "date": "2015-04-25"
+    },
+    {
+      "file": "real/real-026.jpg",
+      "label": "real",
+      "commons_title": "File:Looking down Molenstraat from the IJzeren Brug intersection, Wetteren, 2024.jpg",
+      "category": "Category:Quality images of streets",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Looking_down_Molenstraat_from_the_IJzeren_Brug_intersection,_Wetteren,_2024.jpg",
+      "license": "CC0",
+      "author": "DimiTalen",
+      "date": "2024-07-10 15:10:11"
+    },
+    {
+      "file": "real/real-027.jpg",
+      "label": "real",
+      "commons_title": "File:Chicago River night.jpg",
+      "category": "Category:Quality images of buildings",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Chicago_River_night.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Daniel Schwen",
+      "date": "2009-04-18"
+    },
+    {
+      "file": "real/real-028.jpg",
+      "label": "real",
+      "commons_title": "File:Brimham Rocks MMB 04.jpg",
+      "category": "Category:Quality images of people",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Brimham_Rocks_MMB_04.jpg",
+      "license": "CC BY-SA 3.0",
+      "author": "mattbuck (category)",
+      "date": "2012-09-09 11:48:04"
+    },
+    {
+      "file": "real/real-029.jpg",
+      "label": "real",
+      "commons_title": "File:Edificio en Brattørkaia 1, Trondheim, Noruega, 2019-09-06, DD 23.jpg",
+      "category": "Category:Quality images of buildings",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Edificio_en_Bratt%C3%B8rkaia_1,_Trondheim,_Noruega,_2019-09-06,_DD_23.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Diego Delso",
+      "date": "2019-09-06 13:23:00"
+    },
+    {
+      "file": "real/real-030.jpg",
+      "label": "real",
+      "commons_title": "File:Gate of Drakospita Kapsala Euboea Greece.jpg",
+      "category": "Category:Quality images of buildings",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Gate_of_Drakospita_Kapsala_Euboea_Greece.jpg",
+      "license": "CC0",
+      "author": "Jebulon",
+      "date": "2016-07-24"
+    },
+    {
+      "file": "real/real-031.jpg",
+      "label": "real",
+      "commons_title": "File:20180601 Ratusz w Bardejowie 1057 3382 DxO.jpg",
+      "category": "Category:Quality images of buildings",
+      "page_url": "https://commons.wikimedia.org/wiki/File:20180601_Ratusz_w_Bardejowie_1057_3382_DxO.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Jakub Hałun",
+      "date": "2018-06-01 10:57:04"
+    },
+    {
+      "file": "real/real-032.jpg",
+      "label": "real",
+      "commons_title": "File:2018-01-27 - Ester Bejanano - 3071.jpg",
+      "category": "Category:Quality images of people",
+      "page_url": "https://commons.wikimedia.org/wiki/File:2018-01-27_-_Ester_Bejanano_-_3071.jpg",
+      "license": "CC BY-SA 3.0 de",
+      "author": "Sven Teschke",
+      "date": "2018-01-27"
+    },
+    {
+      "file": "real/real-033.jpg",
+      "label": "real",
+      "commons_title": "File:20180601 Ratusz w Bardejowie 1108 3411 DxO.jpg",
+      "category": "Category:Quality images of buildings",
+      "page_url": "https://commons.wikimedia.org/wiki/File:20180601_Ratusz_w_Bardejowie_1108_3411_DxO.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Jakub Hałun",
+      "date": "2018-06-01 11:08:49"
+    },
+    {
+      "file": "real/real-034.jpg",
+      "label": "real",
+      "commons_title": "File:Via Armando Diaz (Naples).jpg",
+      "category": "Category:Quality images of streets",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Via_Armando_Diaz_(Naples).jpg",
+      "license": "CC BY 4.0",
+      "author": "Bernard Gagnon",
+      "date": "2022-04-23"
+    },
+    {
+      "file": "real/real-035.jpg",
+      "label": "real",
+      "commons_title": "File:At Alepa grocery store in central Leinelä in Koivukylä, Vantaa, Finland, 2021 April.jpg",
+      "category": "Category:Quality images of buildings",
+      "page_url": "https://commons.wikimedia.org/wiki/File:At_Alepa_grocery_store_in_central_Leinel%C3%A4_in_Koivukyl%C3%A4,_Vantaa,_Finland,_2021_April.jpg",
+      "license": "CC BY 3.0",
+      "author": "Ximonic (Simo Räsänen)",
+      "date": "2021-04-30"
+    },
+    {
+      "file": "real/real-036.jpg",
+      "label": "real",
+      "commons_title": "File:USA 09562 Boston Luca Galuzzi 2007.jpg",
+      "category": "Category:Quality images of buildings",
+      "page_url": "https://commons.wikimedia.org/wiki/File:USA_09562_Boston_Luca_Galuzzi_2007.jpg",
+      "license": "CC BY-SA 2.5",
+      "author": "Luca Galuzzi (Lucag)",
+      "date": "2007-07-21"
+    },
+    {
+      "file": "real/real-037.jpg",
+      "label": "real",
+      "commons_title": "File:Bristol Parkway railway station MMB 25.jpg",
+      "category": "Category:Quality images of buildings",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Bristol_Parkway_railway_station_MMB_25.jpg",
+      "license": "CC BY-SA 3.0",
+      "author": "mattbuck (category)",
+      "date": "2010-08-04 16:29"
+    },
+    {
+      "file": "real/real-038.jpg",
+      "label": "real",
+      "commons_title": "File:Campamento de ganado de la tribu Mundari, Terekeka, Sudán del Sur, 2024-01-29, DD 52.jpg",
+      "category": "Category:Quality images of people",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Campamento_de_ganado_de_la_tribu_Mundari,_Terekeka,_Sud%C3%A1n_del_Sur,_2024-01-29,_DD_52.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Diego Delso",
+      "date": "2024-01-29 05:59:51"
+    },
+    {
+      "file": "real/real-039.jpg",
+      "label": "real",
+      "commons_title": "File:CINvCHI 2017-06-28 - Matt Bahner after win (40301613165) (cropped).jpg",
+      "category": "Category:Quality images of people",
+      "page_url": "https://commons.wikimedia.org/wiki/File:CINvCHI_2017-06-28_-_Matt_Bahner_after_win_(40301613165)_(cropped).jpg",
+      "license": "CC BY 2.0",
+      "author": "Hayden Schiff from Cincinnati, USA",
+      "date": "2017-06-28 21:52"
+    },
+    {
+      "file": "real/real-040.jpg",
+      "label": "real",
+      "commons_title": "File:Ho Chi Minh City, Nguyen Thi Minh Khai Street, 2020-01 CN-01.jpg",
+      "category": "Category:Quality images of streets",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Ho_Chi_Minh_City,_Nguyen_Thi_Minh_Khai_Street,_2020-01_CN-01.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Steffen Schmitz (more photos)",
+      "date": "2020-01-16"
+    },
+    {
+      "file": "ai/ai-001.jpg",
+      "label": "ai",
+      "commons_title": "File:Frutiger aero-style wallpaper.png",
+      "category": "Category:Images generated by Stable Diffusion",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Frutiger_aero-style_wallpaper.png",
+      "license": "Public domain",
+      "author": "Stable Diffusion по запросу Tucvbif",
+      "date": "2024-01-15"
+    },
+    {
+      "file": "ai/ai-002.jpg",
+      "label": "ai",
+      "commons_title": "File:Surrealism - Cold dreamworld halfreality of Ubik; place does not exist.jpg",
+      "category": "Category:Images generated by Stable Diffusion",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Surrealism_-_Cold_dreamworld_halfreality_of_Ubik;_place_does_not_exist.jpg",
+      "license": "CC0",
+      "author": "Prototyperspective",
+      "date": "2023-09-15"
+    },
+    {
+      "file": "ai/ai-003.jpg",
+      "label": "ai",
+      "commons_title": "File:DALL·E 2022-07-29 15.49.15 - macro photograph of a water drop on a flower.png",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:DALL%C2%B7E_2022-07-29_15.49.15_-_macro_photograph_of_a_water_drop_on_a_flower.png",
+      "license": "CC BY-SA 4.0",
+      "author": "Madelgarius",
+      "date": "2022-11-30"
+    },
+    {
+      "file": "ai/ai-004.jpg",
+      "label": "ai",
+      "commons_title": "File:VastFungousShoreLittenByABelchingColumnOfSickGreenishFlame.png",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:VastFungousShoreLittenByABelchingColumnOfSickGreenishFlame.png",
+      "license": "Public domain",
+      "author": "DALL-E",
+      "date": "2023-07-08"
+    },
+    {
+      "file": "ai/ai-005.jpg",
+      "label": "ai",
+      "commons_title": "File:1 Zaanse Schans, Amsterdam.png",
+      "category": "Category:Images generated by Midjourney",
+      "page_url": "https://commons.wikimedia.org/wiki/File:1_Zaanse_Schans,_Amsterdam.png",
+      "license": "CC BY 3.0",
+      "author": "Sérgio Valle Duarte  .mw-parser-output .messagebox{margin:4px 0;width:auto;border-collapse:collapse;border:2px solid var(--border-color-progressive,#6485d1);background-color:var(--background-color-neu",
+      "date": "2023-10-08"
+    },
+    {
+      "file": "ai/ai-006.jpg",
+      "label": "ai",
+      "commons_title": "File:Astronaut walking on the surface of Mercury.jpg",
+      "category": "Category:Images generated by DALL-E 3",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Astronaut_walking_on_the_surface_of_Mercury.jpg",
+      "license": "Public domain",
+      "author": "Dalle 3",
+      "date": "2024-01-10"
+    },
+    {
+      "file": "ai/ai-007.jpg",
+      "label": "ai",
+      "commons_title": "File:Pisatao (or Pishatao) — Primordial Friendly God of gifts & crafts (artisanship, craftsmanship, handicrafts) — Classical Meitei mythology & traditional Meitei faith (Sanamahism alias Lainingthouism) of ancient Kangleipak civilisation.jpg",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Pisatao_(or_Pishatao)_%E2%80%94_Primordial_Friendly_God_of_gifts_%26_crafts_(artisanship,_craftsmanship,_handicrafts)_%E2%80%94_Classical_Meitei_mythology_%26_traditional_Meitei_faith_(Sanamahism_alias_Lainingthouism)_of_ancient_Kangleipak_civilisation.jpg",
+      "license": "Public domain",
+      "author": "Author: DALL-E; prompted by Haoreima",
+      "date": "2024-03-21"
+    },
+    {
+      "file": "ai/ai-008.jpg",
+      "label": "ai",
+      "commons_title": "File:Painting of a chocolate factory disaster where wikipedia editors would later congregate 2.png",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Painting_of_a_chocolate_factory_disaster_where_wikipedia_editors_would_later_congregate_2.png",
+      "license": "Public domain",
+      "author": "DALL-E, based on input by Rhododendrites",
+      "date": "2022-08-23"
+    },
+    {
+      "file": "ai/ai-009.jpg",
+      "label": "ai",
+      "commons_title": "File:Signpost 19-23 editwarring 3.jpg",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Signpost_19-23_editwarring_3.jpg",
+      "license": "Public domain",
+      "author": "Bri",
+      "date": "2023-12-02"
+    },
+    {
+      "file": "ai/ai-010.jpg",
+      "label": "ai",
+      "commons_title": "File:Leuchtturm bei Nacht - Midjourney+Firefly+Photoshop.jpg",
+      "category": "Category:Images generated by Midjourney",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Leuchtturm_bei_Nacht_-_Midjourney%2BFirefly%2BPhotoshop.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "SimonWaldherr",
+      "date": "2023-08-04 21:56:22"
+    },
+    {
+      "file": "ai/ai-011.jpg",
+      "label": "ai",
+      "commons_title": "File:Loiyalakpa (AKA Tollongkhomba or Tollomkhomba or Nahalakpa) — God of youth & foothills — Guardian of the Western Direction — Classical Meitei mythology & religion (Sanamahism AKA Lainingthouism) of ancient Kangleipak civilization.jpg",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Loiyalakpa_(AKA_Tollongkhomba_or_Tollomkhomba_or_Nahalakpa)_%E2%80%94_God_of_youth_%26_foothills_%E2%80%94_Guardian_of_the_Western_Direction_%E2%80%94_Classical_Meitei_mythology_%26_religion_(Sanamahism_AKA_Lainingthouism)_of_ancient_Kangleipak_civilization.jpg",
+      "license": "Public domain",
+      "author": "Author: DALL-E; prompted by Haoreima",
+      "date": "2024-03-26"
+    },
+    {
+      "file": "ai/ai-012.jpg",
+      "label": "ai",
+      "commons_title": "File:危机贺卡-示例图-春节.png",
+      "category": "Category:Images generated by Midjourney",
+      "page_url": "https://commons.wikimedia.org/wiki/File:%E5%8D%B1%E6%9C%BA%E8%B4%BA%E5%8D%A1-%E7%A4%BA%E4%BE%8B%E5%9B%BE-%E6%98%A5%E8%8A%82.png",
+      "license": "CC0",
+      "author": "Midjourney AI",
+      "date": "2025-06-17"
+    },
+    {
+      "file": "ai/ai-013.jpg",
+      "label": "ai",
+      "commons_title": "File:Alpine village with a Wikipedia-esque globe in a winterscape 63.jpg",
+      "category": "Category:Images generated by Image Creator by Microsoft Bing",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Alpine_village_with_a_Wikipedia-esque_globe_in_a_winterscape_63.jpg",
+      "license": "Public domain",
+      "author": "Image Creator by Microsoft Bing",
+      "date": "2023-12-23"
+    },
+    {
+      "file": "ai/ai-014.jpg",
+      "label": "ai",
+      "commons_title": "File:DALL.E 2024-08-27 man on dung beetle.webp",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:DALL.E_2024-08-27_man_on_dung_beetle.webp",
+      "license": "CC BY-SA 4.0",
+      "author": "HeracleonGelensis",
+      "date": "2024-08-27"
+    },
+    {
+      "file": "ai/ai-015.jpg",
+      "label": "ai",
+      "commons_title": "File:Gare au Gorille (chatGPT 4.0 et Dall-E 3.0).jpg",
+      "category": "Category:Images generated by DALL-E 3",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Gare_au_Gorille_(chatGPT_4.0_et_Dall-E_3.0).jpg",
+      "license": "Public domain",
+      "author": "ChatGPT 4.0 and Dall-E 3.0",
+      "date": "2023-12-23"
+    },
+    {
+      "file": "ai/ai-016.jpg",
+      "label": "ai",
+      "commons_title": "File:DALL·E 2022-08-20 16.23.22 by Studio Atang.png",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:DALL%C2%B7E_2022-08-20_16.23.22_by_Studio_Atang.png",
+      "license": "Public domain",
+      "author": "VisbyStar",
+      "date": "2022-09-03 14:40:49"
+    },
+    {
+      "file": "ai/ai-017.jpg",
+      "label": "ai",
+      "commons_title": "File:Hammers and axes in the wind.jpg",
+      "category": "Category:Images generated by Image Creator by Microsoft Bing",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Hammers_and_axes_in_the_wind.jpg",
+      "license": "Public domain",
+      "author": "Bing, prompted by Cambalachero. \"Hands wielding a viking hammer, a spear, and a war axe. 1990s comic book style\"",
+      "date": "2024-11-12"
+    },
+    {
+      "file": "ai/ai-018.jpg",
+      "label": "ai",
+      "commons_title": "File:Tapta — A classical Meitei folktale — Tiger mistook the man as an imaginary dangerous creature (named as \"Tapta\") & got afraid of him — Man mistakenly rode on the tiger instead of a horse, later noticed that & felt panicked.jpg",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Tapta_%E2%80%94_A_classical_Meitei_folktale_%E2%80%94_Tiger_mistook_the_man_as_an_imaginary_dangerous_creature_(named_as_%22Tapta%22)_%26_got_afraid_of_him_%E2%80%94_Man_mistakenly_rode_on_the_tiger_instead_of_a_horse,_later_noticed_that_%26_felt_panicked.jpg",
+      "license": "Public domain",
+      "author": "Author: DALL-E; prompted by Haoreima",
+      "date": "2024-03-14"
+    },
+    {
+      "file": "ai/ai-019.jpg",
+      "label": "ai",
+      "commons_title": "File:Wikipedia-esque globe in a winterscape 98.jpg",
+      "category": "Category:Images generated by Image Creator by Microsoft Bing",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Wikipedia-esque_globe_in_a_winterscape_98.jpg",
+      "license": "Public domain",
+      "author": "Image Creator by Microsoft Bing",
+      "date": "2023-12-23"
+    },
+    {
+      "file": "ai/ai-020.jpg",
+      "label": "ai",
+      "commons_title": "File:Haoba & Konnu - secretly meeting among the floating biomasses (phumdi) of Loktak Lake - One of the 7 incarnations of 2 divine lovers in Kege Moirang (Keke Moilang) Kingdom - Classical Meitei folklore of ancient Kangleipak civilisation.jpg",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Haoba_%26_Konnu_-_secretly_meeting_among_the_floating_biomasses_(phumdi)_of_Loktak_Lake_-_One_of_the_7_incarnations_of_2_divine_lovers_in_Kege_Moirang_(Keke_Moilang)_Kingdom_-_Classical_Meitei_folklore_of_ancient_Kangleipak_civilisation.jpg",
+      "license": "Public domain",
+      "author": "Author: DALL-E; prompted by Haoreima",
+      "date": "2024-03-28"
+    },
+    {
+      "file": "ai/ai-021.jpg",
+      "label": "ai",
+      "commons_title": "File:Solarpunk utopia with sustainable transport.jpg",
+      "category": "Category:Images generated by Stable Diffusion",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Solarpunk_utopia_with_sustainable_transport.jpg",
+      "license": "CC0",
+      "author": "Prototyperspective",
+      "date": "2023-09-13"
+    },
+    {
+      "file": "ai/ai-022.jpg",
+      "label": "ai",
+      "commons_title": "File:AsIBeheldInTheVaultedArchesAboveTheFaintAndGlimmeringEffulgenceWhichIKnewToBeTheReflectedLightOfAnApproachingTorch.png",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:AsIBeheldInTheVaultedArchesAboveTheFaintAndGlimmeringEffulgenceWhichIKnewToBeTheReflectedLightOfAnApproachingTorch.png",
+      "license": "Public domain",
+      "author": "DALL E",
+      "date": "2023-07-20"
+    },
+    {
+      "file": "ai/ai-023.jpg",
+      "label": "ai",
+      "commons_title": "File:A man having an idea before the light bulp.jpg",
+      "category": "Category:Images generated by Stable Diffusion",
+      "page_url": "https://commons.wikimedia.org/wiki/File:A_man_having_an_idea_before_the_light_bulp.jpg",
+      "license": "Public domain",
+      "author": "Prototyperspective",
+      "date": "2023-09-16"
+    },
+    {
+      "file": "ai/ai-024.jpg",
+      "label": "ai",
+      "commons_title": "File:Magazintitelbild (mit Midjourney generiert).jpg",
+      "category": "Category:Images generated by Midjourney",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Magazintitelbild_(mit_Midjourney_generiert).jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Newuserheree",
+      "date": "2023-10-09"
+    },
+    {
+      "file": "ai/ai-025.jpg",
+      "label": "ai",
+      "commons_title": "File:DALL-E Astronaut Library.png",
+      "category": "Category:Images generated by Image Creator by Microsoft Bing",
+      "page_url": "https://commons.wikimedia.org/wiki/File:DALL-E_Astronaut_Library.png",
+      "license": "Public domain",
+      "author": "Mayopotato",
+      "date": "2023-11-19"
+    },
+    {
+      "file": "ai/ai-026.jpg",
+      "label": "ai",
+      "commons_title": "File:Wikipedia logo and Nowruz (2).png",
+      "category": "Category:Images generated by Midjourney",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Wikipedia_logo_and_Nowruz_(2).png",
+      "license": "CC BY-SA 4.0",
+      "author": "Persia",
+      "date": "2023-03-05"
+    },
+    {
+      "file": "ai/ai-027.jpg",
+      "label": "ai",
+      "commons_title": "File:Basic operation of the Hilal tactic - three stages.png",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Basic_operation_of_the_Hilal_tactic_-_three_stages.png",
+      "license": "Public domain",
+      "author": "OpenAI DALL·E via ChatGPT; prompted by Kutlusafa",
+      "date": "2026-09-12"
+    },
+    {
+      "file": "ai/ai-028.jpg",
+      "label": "ai",
+      "commons_title": "File:SDXL - Underwater.jpg",
+      "category": "Category:Images generated by Stable Diffusion",
+      "page_url": "https://commons.wikimedia.org/wiki/File:SDXL_-_Underwater.jpg",
+      "license": "Public domain",
+      "author": "SDXL with Fooocus",
+      "date": "2024-07-02"
+    },
+    {
+      "file": "ai/ai-029.jpg",
+      "label": "ai",
+      "commons_title": "File:Numit Kappa — Ancient Meitei classical epic — Archer Khwai Nongchengpam Pipa shooting (dethroning) one of the 2 suns (2 kings) shining in the sky (kingdom) — Allegory of the political history of ancient Kangleipak civilisation.jpg",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Numit_Kappa_%E2%80%94_Ancient_Meitei_classical_epic_%E2%80%94_Archer_Khwai_Nongchengpam_Pipa_shooting_(dethroning)_one_of_the_2_suns_(2_kings)_shining_in_the_sky_(kingdom)_%E2%80%94_Allegory_of_the_political_history_of_ancient_Kangleipak_civilisation.jpg",
+      "license": "Public domain",
+      "author": "Author: DALL-E; prompted by Haoreima",
+      "date": "2024-03-11"
+    },
+    {
+      "file": "ai/ai-030.jpg",
+      "label": "ai",
+      "commons_title": "File:SD - Sportscar Aston Martin Speedster racing on racetrack in countryside 1024px.png",
+      "category": "Category:Images generated by Stable Diffusion",
+      "page_url": "https://commons.wikimedia.org/wiki/File:SD_-_Sportscar_Aston_Martin_Speedster_racing_on_racetrack_in_countryside_1024px.png",
+      "license": "Public domain",
+      "author": "MrAlanKoh - Prompt\n\nStable Diffusion - AI Art Generation",
+      "date": "2023-09-05"
+    },
+    {
+      "file": "ai/ai-031.jpg",
+      "label": "ai",
+      "commons_title": "File:Surrealist painting of new Wikipedia editors adrift in a sea of rules.png",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Surrealist_painting_of_new_Wikipedia_editors_adrift_in_a_sea_of_rules.png",
+      "license": "Public domain",
+      "author": "DALL-E, based on input by Rhododendrites",
+      "date": "2022-08-23"
+    },
+    {
+      "file": "ai/ai-032.jpg",
+      "label": "ai",
+      "commons_title": "File:DALL·E Painting of a wheel.png",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:DALL%C2%B7E_Painting_of_a_wheel.png",
+      "license": "Public domain",
+      "author": "DALL·E 2 is an AI system that can create realistic images and art from a description in natural language.",
+      "date": "2023-04-12"
+    },
+    {
+      "file": "ai/ai-033.jpg",
+      "label": "ai",
+      "commons_title": "File:Isolation and Community.jpg",
+      "category": "Category:Images generated by Stable Diffusion",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Isolation_and_Community.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "Doctorxgc",
+      "date": "2023-02-13"
+    },
+    {
+      "file": "ai/ai-034.jpg",
+      "label": "ai",
+      "commons_title": "File:Sockpuppet DALL-E.png",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Sockpuppet_DALL-E.png",
+      "license": "CC BY-SA 4.0",
+      "author": "Mayopotato",
+      "date": "2023-04-02"
+    },
+    {
+      "file": "ai/ai-035.jpg",
+      "label": "ai",
+      "commons_title": "File:Colorful VR-AR-XR Headset.jpg",
+      "category": "Category:Images generated by Midjourney",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Colorful_VR-AR-XR_Headset.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "SimonWaldherr (with Midjourney and Photoshop)",
+      "date": "2023-06-03 20:48:06"
+    },
+    {
+      "file": "ai/ai-036.jpg",
+      "label": "ai",
+      "commons_title": "File:Wikipedia logo and Nowruz (4).png",
+      "category": "Category:Images generated by Midjourney",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Wikipedia_logo_and_Nowruz_(4).png",
+      "license": "CC BY-SA 4.0",
+      "author": "Persia",
+      "date": "2023-03-05"
+    },
+    {
+      "file": "ai/ai-037.jpg",
+      "label": "ai",
+      "commons_title": "File:AI generated image of a cancer cell.jpg",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:AI_generated_image_of_a_cancer_cell.jpg",
+      "license": "CC BY-SA 4.0",
+      "author": "VillalobosGoPack",
+      "date": "2023-04-07"
+    },
+    {
+      "file": "ai/ai-038.jpg",
+      "label": "ai",
+      "commons_title": "File:DALL·E 2022-08-28 15.57.15 – Ferrum Ultima Salus.png",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:DALL%C2%B7E_2022-08-28_15.57.15_%E2%80%93_Ferrum_Ultima_Salus.png",
+      "license": "Public domain",
+      "author": "VisbyStar",
+      "date": "2022-08-28"
+    },
+    {
+      "file": "ai/ai-039.jpg",
+      "label": "ai",
+      "commons_title": "File:Painting of a chocolate factory disaster where wikipedia editors would later congregate 4.png",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Painting_of_a_chocolate_factory_disaster_where_wikipedia_editors_would_later_congregate_4.png",
+      "license": "Public domain",
+      "author": "DALL-E, based on input by Rhododendrites",
+      "date": "2022-08-23"
+    },
+    {
+      "file": "ai/ai-040.jpg",
+      "label": "ai",
+      "commons_title": "File:DALL-E Generated Wikipedia logo.png",
+      "category": "Category:Images generated by DALL-E",
+      "page_url": "https://commons.wikimedia.org/wiki/File:DALL-E_Generated_Wikipedia_logo.png",
+      "license": "CC BY-SA 4.0",
+      "author": "Ogidya",
+      "date": "2022-08-04"
+    }
+  ]
+}

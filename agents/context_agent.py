@@ -22,10 +22,11 @@ from pydantic import BaseModel, Field
 
 from agents import UNTRUSTED_NOTICE, compact_json, invoke_structured, wrap_untrusted
 from core.state import InvestigationState
+from core.text_facts import clean_text
 
 logger = logging.getLogger(__name__)
 
-AGENTS: tuple[str, ...] = ("forensics", "osint", "geochrono")
+AGENTS: tuple[str, ...] = ("forensics", "osint", "claim")
 
 ClaimType = Literal[
     "breaking_news",
@@ -64,8 +65,10 @@ IMAGE_ROLE_AR: Dict[str, str] = {
 AGENT_NAME_AR: Dict[str, str] = {
     "forensics": "التحليل الجنائي للصورة",
     "osint": "التتبع في المصادر المفتوحة",
-    "geochrono": "الاتساق الجغرافي والزمني (الطقس والشمس)",
+    "claim": "التحقق من صحة النص",
 }
+# Below this classification confidence, no check is skipped.
+MIN_ROUTING_CONFIDENCE = 0.6
 # Post types where wrongly calling a genuine post fake does real harm.
 HIGH_HARM_TYPES = frozenset({"missing_person_appeal", "memorial_or_obituary", "fundraising_appeal", "wanted_or_crime_report"})
 
@@ -86,9 +89,20 @@ class CaseContext(BaseModel):
     key_questions_ar: List[str] = Field(min_length=1, max_length=5)
     expectations_ar: List[str] = Field(default_factory=list, max_length=6)
     false_positive_harm: Literal["low", "high"]
+    classification_confidence: float = Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description="How sure you are of claim_type and image_role (0.0-1.0); below 0.6 every check runs",
+    )
     forensics: CheckDecision
     osint: CheckDecision
-    geochrono: CheckDecision
+    claim: CheckDecision = Field(default_factory=CheckDecision)
+    facts_ar: List[str] = Field(
+        default_factory=list,
+        max_length=6,
+        description="The post's facts only, as 1-5 short neutral Arabic sentences (who, what, where, when, numbers)",
+    )
     summary_ar: str = Field(description="Two or three Arabic sentences: what the post is and what must be verified")
 
 
@@ -109,7 +123,7 @@ def _prompt(state: InvestigationState, reference: date) -> str:
         "what kind of post this is, what the attached image is claimed to show, and therefore which "
         "checks are relevant and how their results must be read.\n"
         f"{UNTRUSTED_NOTICE}\n\n"
-        f"{wrap_untrusted('claim', state.get('claim_text', ''), 2000)}\n{page_block}\n\n"
+        f"{wrap_untrusted('claim', clean_text(state.get('claim_text', '')), 2000)}\n{page_block}\n\n"
         "Look at the attached image and decide:\n"
         "- claim_type: the kind of post.\n"
         "- image_role: 'documentary' if the image is presented as showing the event itself at the claimed "
@@ -128,10 +142,15 @@ def _prompt(state: InvestigationState, reference: date) -> str:
         "(old photo, low resolution, screenshot, missing EXIF).\n"
         "- false_positive_harm: 'high' if wrongly calling a genuine post fake would hurt people "
         "(appeals, obituaries, crime reports).\n"
+        "- classification_confidence: how sure you are of claim_type and image_role. Be honest: a "
+        "post whose image could be read as documentary or as illustrative is below 0.6.\n"
         "- For each check (forensics = pixel tampering and AI-generation tests; osint = finding earlier "
-        "publications of the same image; geochrono = comparing visible weather and shadows with the weather "
-        "archive for the claimed place and date): whether to run it, why, and how its result must be read "
+        "publications of the same image; claim = checking the post's factual statements against "
+        "fact-checks and news): whether to run it, why, and how its result must be read "
         "for THIS post.\n"
+        "- facts_ar: restate the post's FACTS ONLY as 1-5 short neutral sentences: who, what, where, when, "
+        "numbers. Drop adjectives, emotion, exaggeration, opinions, calls to share or watch, clickbait and "
+        "hashtags. Do not add, infer or correct anything that the post does not say; never include today's reference date, the image description or your own notes.\n"
         "- image_subject_ar and summary_ar in Modern Standard Arabic; all *_ar fields in Arabic."
     )
 
@@ -154,17 +173,29 @@ def _default_context(reason: str) -> Dict[str, Any]:
         "false_positive_harm": "low",
         "checks": {name: {"run": True, "reason_ar": note, "interpretation_ar": ""} for name in AGENTS},
         "checks_run": list(AGENTS),
+        "facts_ar": [],
         "summary_ar": note,
     }
 
 
-def apply_routing_rules(ctx: CaseContext) -> Dict[str, Any]:
-    """Turn the model's proposal into the routing decision, with fixed rules on top."""
+def apply_routing_rules(ctx: CaseContext, user_image_role: Optional[str] = None) -> Dict[str, Any]:
+    """Turn the model's proposal into the routing decision, with fixed rules on top.
+
+    ``user_image_role`` is the role the user chose in the form; it replaces the model's.
+    Skipping a check is only allowed when the classification is confident: a wrong "illustrative"
+    label must not silently remove a check from a news photo.
+    """
+    if user_image_role in IMAGE_ROLE_AR and user_image_role != ctx.image_role:
+        ctx = ctx.model_copy(update={"image_role": user_image_role, "classification_confidence": 1.0})
+        override_note = f"user: image_role set to {user_image_role}"
+    else:
+        override_note = ""
     result = ctx.model_dump()
     checks = {name: dict(result.pop(name)) for name in AGENTS}
-    notes: List[str] = []
+    notes: List[str] = [override_note] if override_note else []
+    uncertain = ctx.image_role == "unclear" or ctx.classification_confidence < MIN_ROUTING_CONFIDENCE
 
-    if ctx.image_role in {"identification", "illustrative"} and ctx.time_sensitive:
+    if ctx.image_role in {"identification", "illustrative"} and ctx.time_sensitive and not uncertain:
         result["time_sensitive"] = False
         notes.append("rule: identification/illustrative image -> not time-sensitive")
     if ctx.claim_type == "missing_person_appeal":
@@ -172,22 +203,12 @@ def apply_routing_rules(ctx: CaseContext) -> Dict[str, Any]:
     elif ctx.claim_type in HIGH_HARM_TYPES and ctx.false_positive_harm == "low":
         result["false_positive_harm"] = "high"
 
-    # Pixel forensics and the search for earlier copies apply to every kind of post: any image
-    # can be AI-generated, and any image can have been published before for another story.
-    for name in ("forensics", "osint"):
+    # Pixel forensics, the search for earlier copies and the check of the text apply to every kind
+    # of post: any image can be AI-generated or published before, and any text can be false.
+    for name in ("forensics", "osint", "claim"):
         if not checks[name]["run"]:
             notes.append(f"rule: {name} always runs")
         checks[name]["run"] = True
-
-    geo = checks["geochrono"]
-    if ctx.image_role in {"identification", "illustrative"}:
-        geo["run"] = False
-        geo["reason_ar"] = (
-            "الصورة تعريفية أو توضيحية ولا تُقدَّم كتوثيق للمشهد في يوم الحدث، فمقارنة طقسها بطقس ذلك اليوم لا معنى لها."
-        )
-    elif not ctx.asserted_date and not ctx.asserted_place:
-        geo["run"] = False
-        geo["reason_ar"] = "الادعاء لا يحدد مكاناً ولا تاريخاً للمشهد، فلا يوجد ما يُقارن به سجل الطقس."
 
     result.update(
         {
@@ -196,6 +217,8 @@ def apply_routing_rules(ctx: CaseContext) -> Dict[str, Any]:
             "image_role_ar": IMAGE_ROLE_AR.get(ctx.image_role, ctx.image_role),
             "checks": checks,
             "checks_run": [name for name in AGENTS if checks[name]["run"]],
+            "classification_uncertain": uncertain,
+            "user_override": bool(override_note),
             "rule_notes": notes,
         }
     )
@@ -227,7 +250,7 @@ def context_agent(state: InvestigationState) -> Dict[str, Any]:
             # The text model can still classify the post from its wording alone.
             errors.append(f"context: vision call failed, retried text-only: {type(vision_error).__name__}")
             proposal = invoke_structured(prompt + "\n(The image could not be shown; judge from the text.)", CaseContext)
-        case_context = apply_routing_rules(proposal)
+        case_context = apply_routing_rules(proposal, state.get("user_image_role"))
     except Exception as exc:
         logger.warning("Situation analysis failed, running every check: %s", exc)
         errors.append(f"context: {type(exc).__name__}: {str(exc)[:200]}")

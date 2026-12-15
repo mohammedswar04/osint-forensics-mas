@@ -18,7 +18,8 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+from urllib.parse import quote
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from PIL import Image, ImageOps
@@ -44,21 +45,9 @@ VERDICT_TONES: Dict[str, str] = {
     Verdict.INCONCLUSIVE.value: "amber",
     Verdict.DIGITALLY_MANIPULATED.value: "red",
     Verdict.AI_GENERATED.value: "red",
+    Verdict.FALSE_CLAIM.value: "red",
 }
 STRENGTH_AR = {"weak": "ضعيف", "moderate": "متوسط", "strong": "قوي"}
-WEATHER_CONDITION_AR = {
-    "clear": "صافية",
-    "partly_cloudy": "غائمة جزئياً",
-    "overcast": "ملبدة بالغيوم",
-    "rain": "ممطرة",
-    "storm": "عاصفة",
-    "snow": "ثلجية",
-    "fog": "ضباب",
-    "dust": "غبار",
-    "indoor_or_unknown": "غير واضح أو داخلي",
-}
-TIME_OF_DAY_AR = {"dawn": "فجر", "day": "نهار", "dusk": "غروب", "night": "ليل", "unknown": "غير واضح"}
-SHADOW_AR = {"none": "لا ظلال", "short": "قصيرة", "medium": "متوسطة", "long": "طويلة", "unknown": "غير واضحة"}
 
 
 # Small helpers ---------------------------------------------------------------------------
@@ -173,6 +162,7 @@ def _forensics_context(report: Mapping[str, Any]) -> Dict[str, Any]:
         "tampering_pct": _pct(tampering),
         "method": detection.get("method") or classifier.get("model"),
         "vit_available": detection.get("vit_available"),
+        "calibration_note": _as_dict(detection.get("calibration")).get("note_ar"),
         "ela_note": ela.get("interpretation_ar"),
         "ela": ela,
         "spectral_note": spectral.get("interpretation_ar"),
@@ -234,121 +224,87 @@ def _osint_context(report: Mapping[str, Any]) -> Dict[str, Any]:
         "sources": sources,
         "search_matches": search_matches,
         "source_capture": _as_dict(report.get("source_url_first_capture")),
+        "reverse_search": _as_dict(report.get("reverse_search")),
         "summary": report.get("summary") or report.get("summary_ar"),
         "limitations": report.get("limitations_ar"),
     }
+
+
+REVERSE_SEARCH_ENGINES: Tuple[Tuple[str, str, str], ...] = (
+    # (name, search-by-URL template, upload page)
+    ("Google Lens", "https://lens.google.com/uploadbyurl?url={url}", "https://lens.google.com/"),
+    ("Yandex", "https://yandex.com/images/search?rpt=imageview&url={url}", "https://yandex.com/images/"),
+    ("TinEye", "https://tineye.com/search?url={url}", "https://tineye.com/"),
+    ("Bing", "https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:{url}", "https://www.bing.com/visualsearch"),
+)
+
+
+def reverse_search_links(state: Mapping[str, Any]) -> Dict[str, Any]:
+    """Manual reverse image search links: by URL when the image has a public one, else upload pages."""
+    image_url = _safe_url(_as_dict(state.get("source_metadata")).get("downloaded_image_url"))
+    links = [
+        {"name": name, "url": by_url.format(url=quote(image_url, safe="")) if image_url else upload}
+        for name, by_url, upload in REVERSE_SEARCH_ENGINES
+    ]
+    return {"by_url": bool(image_url), "links": links}
 
 
 def _yes_no(value: Any) -> str:
     return "نعم" if value else "لا"
 
 
-def _geo_context(report: Mapping[str, Any]) -> Dict[str, Any]:
-    visual = _as_dict(report.get("visual_cues"))
-    legacy = _as_dict(report.get("vlm_observations"))
-    archive = _as_dict(report.get("weather_archive"))
-    contradictions = [_as_dict(c) for c in report.get("contradictions") or []]
-    rules = " ".join(str(c.get("rule", "")) for c in contradictions)
-    archive_ok = archive.get("status") == "ok"
-
-    def archive_value(text: str) -> str:
-        return text if archive_ok else "—"
-
-    rows: List[Dict[str, Any]] = []
-    if visual or legacy:
-        sky = WEATHER_CONDITION_AR.get(str(visual.get("weather_condition")), "") or str(legacy.get("sky") or "")
-        rows.append(
-            {
-                "cue_ar": "حالة الطقس العامة",
-                "visual": sky or "—",
-                "archive": archive_value(str(archive.get("weather_description_ar") or "—")),
-                "contradiction": "claim_rain" in rules or "claim_snow" in rules,
-            }
-        )
-        if visual:
-            precip_visual = f"هطول مرئي: {_yes_no(visual.get('precipitation_visible'))}، أرض مبتلة: {_yes_no(visual.get('wet_ground'))}"
-        else:
-            precip_visual = str(legacy.get("ground") or "—")
-        precip = archive.get("precipitation_sum_mm")
-        rows.append(
-            {
-                "cue_ar": "الهطول",
-                "visual": precip_visual,
-                "archive": archive_value(f"{precip:.1f} مم خلال اليوم ({archive.get('rain_hours', 0)} ساعة ممطرة)" if isinstance(precip, (int, float)) else "—"),
-                "contradiction": "precipitation" in rules or "heavy_rain" in rules,
-            }
-        )
-        t_min, t_max = archive.get("temperature_2m_min_c"), archive.get("temperature_2m_max_c")
-        rows.append(
-            {
-                "cue_ar": "الحرارة والثلج",
-                "visual": f"ثلج مرئي: {_yes_no(visual.get('snow_visible'))}" if visual else "—",
-                "archive": archive_value(f"من {t_min:.0f}° إلى {t_max:.0f}° مئوية" if isinstance(t_min, (int, float)) and isinstance(t_max, (int, float)) else "—"),
-                "contradiction": "snow_vs_warm" in rules,
-            }
-        )
-        cloud = archive.get("cloud_cover_mean_pct")
-        rows.append(
-            {
-                "cue_ar": "الغطاء السحابي",
-                "visual": WEATHER_CONDITION_AR.get(str(visual.get("weather_condition")), "—") if visual else str(legacy.get("sky") or "—"),
-                "archive": archive_value(f"{cloud:.0f}%" if isinstance(cloud, (int, float)) else "—"),
-                "contradiction": "overcast" in rules,
-            }
-        )
-        if visual:
-            light = f"{TIME_OF_DAY_AR.get(str(visual.get('time_of_day')), '—')}، الظلال: {SHADOW_AR.get(str(visual.get('shadow_length')), '—')}"
-        else:
-            light = str(legacy.get("shadows") or legacy.get("lighting") or "—")
-        sun = _as_dict(report.get("sun_check"))
-        rows.append(
-            {
-                "cue_ar": "الإضاءة والظلال",
-                "visual": light,
-                "archive": f"أقصى ارتفاع ممكن للشمس: {sun['max_possible_deg']:.0f}°" if sun.get("max_possible_deg") is not None else "—",
-                "contradiction": "sun_too_high" in rules or "night" in rules or "_day" in rules,
-            }
-        )
-
-    location = _as_dict(report.get("claimed_location"))
-    location_text = "، ".join(str(v) for v in (location.get("name"), location.get("country")) if v) or None
-
-    contradiction_items = [
-        {"explanation_ar": c.get("explanation_ar", ""), "strength_ar": STRENGTH_AR.get(str(c.get("strength")), "")}
-        for c in contradictions
-    ]
-    if not contradiction_items and str(report.get("consistency", "")).startswith(("inconsistent", "physically")):
-        contradiction_items.append({"explanation_ar": report.get("summary_ar", ""), "strength_ar": ""})
-
-    archive_note = None
-    if not archive_ok and archive:
-        archive_note = archive.get("reason_ar")
-    elif archive_ok:
-        archive_note = f"المصدر: {archive.get('source')} بتاريخ {archive.get('date')}."
-
-    return {
-        "status": report.get("status", "missing"),
-        "reason": report.get("reason"),
-        "skip_reason": report.get("reason_ar") if report.get("status") == "skipped" else None,
-        "location": location_text,
-        "date": _date_text(report.get("claimed_date")),
-        "weather_rows": rows,
-        "archive_note": archive_note,
-        "visual_anomalies": [str(a) for a in legacy.get("anomalies") or []],
-        "contradictions": contradiction_items,
-        "weather_contradiction": bool(report.get("weather_contradiction")),
-        "chrono_contradiction": bool(report.get("chrono_contradiction")),
-        "visual": visual or legacy,
-        "summary": report.get("summary") or report.get("summary_ar"),
-        "limitations": report.get("limitations_ar"),
-    }
-
-
 CHECK_NAMES_AR = {
     "forensics": "التحليل الجنائي للصورة",
     "osint": "التتبع في المصادر المفتوحة",
-    "geochrono": "المكان والطقس",
+    "claim": "صحة النص",
 }
+CLAIM_TONES = {"supported": "ok", "refuted": "bad", "mixed": "warn", "unverified": "muted", "not_checkable": "muted"}
+STANCE_AR = {"supports": "يؤيد", "refutes": "ينفي", "unrelated": "غير متصل", "unclear": "غير واضح"}
+
+
+def _claim_context(report: Mapping[str, Any]) -> Dict[str, Any]:
+    """Textual claim verification for the UI tab and the report section."""
+    status = str(report.get("status") or "missing")
+    overall = str(report.get("overall") or "unverified")
+    claims = []
+    for item in report.get("claims") or []:
+        item = _as_dict(item)
+        item_status = str(item.get("status") or "unverified")
+        claims.append(
+            {
+                "statement": str(item.get("statement_ar") or ""),
+                "status": item_status,
+                "status_ar": str(item.get("status_ar") or item_status),
+                "tone": CLAIM_TONES.get(item_status, "muted"),
+                "confidence_pct": _pct(item.get("confidence")),
+                "explanation": str(item.get("explanation_ar") or ""),
+                "sources": [
+                    {
+                        "url": _safe_url(_as_dict(s).get("url")),
+                        "title": str(_as_dict(s).get("title") or _as_dict(s).get("url") or ""),
+                        "publisher": str(_as_dict(s).get("publisher") or ""),
+                        "is_fact_check": _as_dict(s).get("kind") == "fact_check",
+                        "rating": str(_as_dict(s).get("rating") or ""),
+                        "stance_ar": STANCE_AR.get(str(_as_dict(s).get("stance")), "غير واضح"),
+                        "note": str(_as_dict(s).get("note_ar") or ""),
+                    }
+                    for s in item.get("sources") or []
+                    if _safe_url(_as_dict(s).get("url"))
+                ],
+            }
+        )
+    return {
+        "status": status,
+        "reason": report.get("reason"),
+        "skip_reason": report.get("reason_ar") if status == "skipped" else None,
+        "overall": overall,
+        "overall_ar": str(report.get("overall_ar") or overall),
+        "tone": CLAIM_TONES.get(overall, "muted"),
+        "refuted_by_fact_check": bool(report.get("refuted_by_fact_check")),
+        "claims": claims,
+        "summary": report.get("summary"),
+        "limitations": report.get("limitations_ar"),
+    }
 IMAGE_ROLE_SHORT_AR = {
     "documentary": "توثيقية",
     "identification": "تعريفية",
@@ -376,6 +332,9 @@ def _context_view(context: Mapping[str, Any]) -> Dict[str, Any]:
         "key_questions": [str(q) for q in context.get("key_questions_ar") or []],
         "expectations": [str(e) for e in context.get("expectations_ar") or []],
         "summary": context.get("summary_ar") or "",
+        "facts": [str(f) for f in context.get("facts_ar") or [] if str(f).strip()],
+        "uncertain": bool(context.get("classification_uncertain")),
+        "user_override": bool(context.get("user_override")),
         "checks": [
             {
                 "name_ar": CHECK_NAMES_AR[name],
@@ -388,13 +347,122 @@ def _context_view(context: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
+STRENGTH_AR = {"strong": "قوي", "moderate": "متوسط", "weak": "ضعيف"}
+STANCE_SYMBOLS = {"+": "✔", "-": "✘", "0": "·"}
+SOURCE_AR = {"forensics": "جنائي", "osint": "مصادر مفتوحة", "claim": "نص"}
+MATRIX_HYPOTHESES = (
+    Verdict.AUTHENTIC.value,
+    Verdict.OUT_OF_CONTEXT.value,
+    Verdict.DIGITALLY_MANIPULATED.value,
+    Verdict.AI_GENERATED.value,
+    Verdict.FALSE_CLAIM.value,
+)
+# Tone of each answer to the three questions (agents.decision.three_questions).
+QUESTION_TONES: Dict[str, str] = {
+    "refuted": "red",
+    "ai": "red",
+    "edited": "red",
+    "ai_and_edited": "red",
+    "contradicted": "red",
+    "supported": "green",
+    "no_sign": "green",
+    "consistent": "green",
+}
+
+
+def _risk_context(decision: Mapping[str, Any]) -> Dict[str, Any]:
+    """The fixed risk formula's breakdown (core.risk) for the UI and the PDF."""
+    breakdown = _as_dict(decision.get("risk_breakdown"))
+    rows = []
+    for raw in breakdown.get("axes") or []:
+        row = _as_dict(raw)
+        included = bool(row.get("included"))
+        rows.append(
+            {
+                "title": str(row.get("title_ar") or ""),
+                "weight_pct": round(100 * float(row.get("weight") or 0)),
+                "effective_pct": round(100 * float(row.get("effective_weight") or 0)),
+                "score": f"{float(row['score']):.2f}" if included and row.get("score") is not None else "—",
+                "contribution": f"{float(row.get('contribution') or 0):.1f}" if included else "مستبعد",
+                "basis": str(row.get("basis_ar") or ""),
+                "included": included,
+            }
+        )
+    return {"present": bool(rows), "rows": rows, "total": breakdown.get("risk_score")}
+
+
+def _questions_context(decision: Mapping[str, Any]) -> List[Dict[str, str]]:
+    """The three questions about the post (text, image synthetic, image fits), for UI and PDF."""
+    rows = []
+    for raw in _as_dict(decision.get("questions")).values():
+        q = _as_dict(raw)
+        ids = [str(i) for i in q.get("item_ids") or []]
+        strength = STRENGTH_AR.get(str(q.get("strength")), "")
+        rows.append(
+            {
+                "title": str(q.get("title_ar") or ""),
+                "answer": str(q.get("answer_ar") or ""),
+                "tone": QUESTION_TONES.get(str(q.get("answer")), "amber"),
+                "basis": f"أقوى دليل: {strength} — {'، '.join(ids)}" if ids else "",
+            }
+        )
+    return rows
+
+
+def _matrix_context(state: Mapping[str, Any]) -> Dict[str, Any]:
+    """Evidence matrix, red-team outcomes and rule decision for the UI and the PDF."""
+    decision = _as_dict(state.get("decision"))
+    challenges = [_as_dict(c) for c in state.get("red_team_challenges") or []]
+    rows = []
+    for raw in state.get("evidence_items") or []:
+        item = _as_dict(raw)
+        stance = _as_dict(item.get("stance"))
+        rows.append(
+            {
+                "id": str(item.get("item_id") or ""),
+                "statement": str(item.get("statement_ar") or ""),
+                "source_ar": SOURCE_AR.get(str(item.get("source")), str(item.get("source") or "")),
+                "strength": str(item.get("strength") or "weak"),
+                "strength_ar": STRENGTH_AR.get(str(item.get("strength")), "ضعيف"),
+                "stances": [STANCE_SYMBOLS.get(str(stance.get(h)), "·") for h in MATRIX_HYPOTHESES],
+                "downgraded_by": str(item.get("downgraded_by") or ""),
+                "bias_note": str(item.get("bias_note_ar") or ""),
+                "challenge": str(item.get("challenge_ar") or ""),
+                "urls": [u for u in (_safe_url(x) for x in item.get("urls") or []) if u],
+            }
+        )
+    scores = _as_dict(decision.get("inconsistency"))
+    before = str(decision.get("verdict_before_red_team") or "")
+    return {
+        "present": bool(rows) or bool(decision),
+        "questions": _questions_context(decision),
+        "risk": _risk_context(decision),
+        "source_bias": _as_dict(decision.get("source_bias")),
+        "hypotheses_ar": [verdict_label_ar(h) for h in MATRIX_HYPOTHESES],
+        "rows": rows,
+        "scores": [scores.get(h, 0) for h in MATRIX_HYPOTHESES],
+        "reason": str(decision.get("reason_ar") or ""),
+        "before_red_team": before,
+        "before_red_team_ar": verdict_label_ar(before) if before else "",
+        "challenges": [
+            {
+                "item_id": str(c.get("item_id") or ""),
+                "alternative": str(c.get("alternative_ar") or ""),
+                "accepted": bool(c.get("accepted")),
+                "grounded_in": str(c.get("grounded_in") or ""),
+            }
+            for c in challenges
+        ],
+    }
+
+
 def build_report_context(state: Mapping[str, Any]) -> Dict[str, Any]:
     """Template/UI view-model for one investigation. Pure apart from reading image files."""
     final = _as_dict(state.get("final_verdict"))
     category = str(final.get("category") or Verdict.INCONCLUSIVE.value)
-    initial = str(state.get("initial_verdict_guess") or "")
     report_text = str(final.get("detailed_arabic_report") or "لم يصدر تقرير نهائي.")
-    defender = str(state.get("defender_argument") or "").strip()
+    matrix = _matrix_context(state)
+    initial = matrix["before_red_team"]
     input_type = state.get("input_type")
 
     return {
@@ -418,7 +486,7 @@ def build_report_context(state: Mapping[str, Any]) -> Dict[str, Any]:
             "confidence_pct": _pct(final.get("confidence")) or 0,
             "initial_guess": initial,
             "initial_guess_ar": verdict_label_ar(initial) if initial else "",
-            "changed_by_court": bool(initial) and initial != category,
+            "changed_by_red_team": bool(initial) and initial != category,
             "report_paragraphs": [p.strip() for p in report_text.split("\n\n") if p.strip()],
             "report_text": report_text,
         },
@@ -429,14 +497,9 @@ def build_report_context(state: Mapping[str, Any]) -> Dict[str, Any]:
         "context": _context_view(_as_dict(state.get("case_context"))),
         "forensics": _forensics_context(_as_dict(state.get("forensics_report"))),
         "osint": _osint_context(_as_dict(state.get("osint_report"))),
-        "geo": _geo_context(_as_dict(state.get("geochrono_report"))),
-        "court": {
-            "prosecutor": str(state.get("prosecutor_argument") or ""),
-            "initial_guess_ar": verdict_label_ar(initial) if initial else "",
-            "defender": defender,
-            "defender_present": bool(defender),
-            "judge_report": report_text,
-        },
+        "reverse_links": reverse_search_links(state),
+        "claim": _claim_context(_as_dict(state.get("claim_report"))),
+        "matrix": matrix,
         "errors": [str(e) for e in state.get("errors") or []][:15],
     }
 

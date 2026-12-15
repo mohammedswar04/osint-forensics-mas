@@ -232,10 +232,30 @@ ul.plain li { margin-bottom: 2pt; }
 {% if case.is_demo %}
 <div class="notice">هذه حالة توضيحية مُعدّة مسبقاً لوضع العرض الآمن، وليست نتيجة تحقيق فعلي.</div>
 {% endif %}
-{% if verdict.initial_guess %}
-<p class="small muted">التقدير الأولي للادعاء العام: {{ verdict.initial_guess_ar }}
-  {% if verdict.changed_by_court %} — عدّلت المحكمة هذا التقدير بعد سماع الدفاع.{% else %} — أكدت المحكمة هذا التقدير.{% endif %}
-</p>
+{% if matrix.questions %}
+<h2>الأسئلة الثلاثة</h2>
+<table class="data">
+  {% for q in matrix.questions %}
+  <tr><td><b>{{ q.title }}</b></td><td class="tone-{{ q.tone }}">{{ q.answer }}</td><td class="small">{{ q.basis }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% if matrix.risk.present %}
+<h2>كيف حُسبت نسبة الخطورة</h2>
+<p class="small">معادلة ثابتة لكل الأخبار: النسبة = 100 × مجموع (الوزن × الدرجة) ÷ مجموع أوزان المحاور المفحوصة. المحور غير المفحوص يُستبعد وتُعاد نسبة الأوزان على الباقي.</p>
+<table class="data">
+  <tr><th>المحور</th><th>الوزن الثابت</th><th>الوزن بعد الاستبعاد</th><th>الدرجة (0–1)</th><th>المساهمة</th><th>الأساس</th></tr>
+  {% for r in matrix.risk.rows %}
+  <tr><td>{{ r.title }}</td><td>{{ r.weight_pct }}%</td><td>{{ r.effective_pct }}%</td><td>{{ r.score }}</td><td><b>{{ r.contribution }}</b></td><td class="small">{{ r.basis }}</td></tr>
+  {% endfor %}
+  <tr><td colspan="4"><b>المجموع</b></td><td><b>{{ matrix.risk.total }}</b></td><td></td></tr>
+</table>
+{% endif %}
+{% if matrix.reason %}
+<p class="small"><b>سبب الحكم:</b> {{ matrix.reason }}</p>
+{% endif %}
+{% if verdict.changed_by_red_team %}
+<p class="small muted">قبل اعتراضات الفريق الأحمر كانت القواعد تعطي «{{ verdict.initial_guess_ar }}»، وغيّرت الأدلة المخفَّضة الحكم.</p>
 {% endif %}
 
 <div class="section keep">
@@ -249,6 +269,10 @@ ul.plain li { margin-bottom: 2pt; }
 </p>
 {% if context.summary %}<p class="small">{{ context.summary }}</p>{% endif %}
 {% if context.image_subject %}<p class="small muted">ما تُظهره الصورة: {{ context.image_subject }}</p>{% endif %}
+{% if context.facts %}
+<h3>الحقائق المستخرجة من النص</h3>
+<ul class="plain small">{% for f in context.facts %}<li>{{ f }}</li>{% endfor %}</ul>
+{% endif %}
 <h3>الأسئلة التي تحسم القضية</h3>
 <ul class="plain small">{% for q in context.key_questions %}<li>{{ q }}</li>{% endfor %}</ul>
 {% if context.expectations %}
@@ -306,6 +330,7 @@ ul.plain li { margin-bottom: 2pt; }
   </tr>
 </table>
 {% if forensics.method %}<p class="small muted">طريقة التقدير: <span class="ltr">{{ forensics.method }}</span></p>{% endif %}
+{% if forensics.calibration_note %}<p class="small muted">المعايرة: {{ forensics.calibration_note }}</p>{% endif %}
 {% if forensics.ela_note %}<p class="small"><b>تحليل مستوى الخطأ:</b> {{ forensics.ela_note }}</p>{% endif %}
 {% if forensics.spectral_note %}<p class="small"><b>التحليل الطيفي:</b> {{ forensics.spectral_note }}</p>{% endif %}
 {% if forensics.c2pa_note %}<p class="small"><b>بيانات الاعتماد:</b> {{ forensics.c2pa_note }}</p>{% endif %}
@@ -383,58 +408,63 @@ ul.plain li { margin-bottom: 2pt; }
 </div>
 
 <div class="section">
-<h2>الاتساق الجغرافي والزمني</h2>
-{% if geo.status == "skipped" %}
-<div class="notice">لم يُشغَّل هذا الفحص لأنه غير ذي صلة بهذا المنشور: {{ geo.skip_reason }}</div>
-{% elif geo.status != "completed" %}
-<div class="notice">لم يكتمل التحقق الجغرافي والزمني: {{ geo.reason or "سبب غير معروف" }}.</div>
-{% endif %}
-<p class="small"><b>الموقع المزعوم:</b> {{ geo.location or "غير محدد" }} &nbsp; | &nbsp; <b>التاريخ المزعوم:</b> {{ geo.date or "غير محدد" }}</p>
-{% if geo.weather_rows %}
-<table class="data keep">
-  <thead><tr><th>المؤشر</th><th>ما تُظهره الصورة</th><th>سجل Open-Meteo التاريخي</th><th>تناقض</th></tr></thead>
-  <tbody>
-  {% for row in geo.weather_rows %}
-    <tr>
-      <td>{{ row.cue_ar }}</td>
-      <td>{{ row.visual }}</td>
-      <td>{{ row.archive }}</td>
-      <td class="{{ 'flag-yes' if row.contradiction else '' }}">{{ "نعم" if row.contradiction else "لا" }}</td>
-    </tr>
+<h2>التحقق من صحة النص</h2>
+{% if claim.status == "skipped" %}
+<div class="notice">لم يُشغَّل هذا الفحص: {{ claim.skip_reason }}</div>
+{% elif claim.status == "missing" %}
+<div class="notice">لم يُسجَّل تحقق من النص لهذه القضية.</div>
+{% elif claim.status != "completed" %}
+<div class="notice">لم يكتمل التحقق من النص: {{ claim.reason or "سبب غير معروف" }}.</div>
+{% else %}
+<p class="small"><b>النتيجة العامة:</b> {{ claim.overall_ar }}{% if claim.refuted_by_fact_check %} (نفتها جهة تدقيق حقائق){% endif %}</p>
+{% for item in claim.claims %}
+<h3>«{{ item.statement }}»: {{ item.status_ar }}</h3>
+{% if item.explanation %}<p class="small">{{ item.explanation }}</p>{% endif %}
+{% if item.sources %}
+<ul class="plain small">
+  {% for src in item.sources %}
+  <li>{{ src.stance_ar }}: <a href="{{ src.url }}">{{ src.title }}</a>{% if src.publisher %} ({{ src.publisher }}){% endif %}{% if src.is_fact_check %} · تدقيق: {{ src.rating }}{% endif %}{% if src.note %} · {{ src.note }}{% endif %}</li>
   {% endfor %}
-  </tbody>
-</table>
+</ul>
 {% endif %}
-{% if geo.archive_note %}<p class="small muted">{{ geo.archive_note }}</p>{% endif %}
-{% if geo.visual_anomalies %}
-<h3>شذوذات بصرية رصدها نموذج الرؤية</h3>
-<ul class="plain small">{% for item in geo.visual_anomalies %}<li>{{ item }}</li>{% endfor %}</ul>
+{% endfor %}
+{% if not claim.claims and claim.summary %}<p class="small">{{ claim.summary }}</p>{% endif %}
 {% endif %}
-{% if geo.contradictions %}
-<h3>التناقضات المرصودة</h3>
-<ul class="plain small">{% for item in geo.contradictions %}<li>{{ item.explanation_ar }} <span class="muted">({{ item.strength_ar }})</span></li>{% endfor %}</ul>
-{% endif %}
-{% if geo.summary %}<p class="small"><b>الخلاصة:</b> {{ geo.summary }}</p>{% endif %}
-{% if geo.limitations %}<p class="small muted"><b>حدود التحليل:</b> {{ geo.limitations }}</p>{% endif %}
+{% if claim.limitations %}<p class="small muted"><b>حدود التحليل:</b> {{ claim.limitations }}</p>{% endif %}
 </div>
 
 <div class="section">
-<h2>سجل المناظرة القضائية</h2>
-<div class="card prosecutor">
-  <h3>مرافعة الادعاء العام</h3>
-  <div class="who">التقدير الأولي قبل سماع الدفاع: {{ court.initial_guess_ar or "غير مسجّل" }}</div>
-  <p class="pre">{{ court.prosecutor or "لا توجد مرافعة مسجّلة." }}</p>
-</div>
-<div class="card defender">
-  <h3>مرافعة محامي الشيطان (الدفاع)</h3>
-  {% if court.defender_present %}
-  <p class="pre">{{ court.defender }}</p>
-  {% else %}
-  <p class="muted">لم تُعقد مرافعة دفاع في هذا التشغيل.</p>
-  {% endif %}
-</div>
+<h2>مصفوفة الأدلة والفرضيات</h2>
+<p class="small muted">✔ يتسق مع الفرضية، ✘ يناقضها، · محايد. الحكم محسوب بقواعد ثابتة من هذه المصفوفة، والفرضية الأقل تناقضاً تتصدر.</p>
+{% if matrix.rows %}
+<table class="data">
+  <tr><th>#</th><th>الدليل</th><th>المصدر</th><th>القوة</th>{% for h in matrix.hypotheses_ar %}<th>{{ h }}</th>{% endfor %}</tr>
+  {% for row in matrix.rows %}
+  <tr>
+    <td class="ltr">{{ row.id }}</td>
+    <td>{{ row.statement }}{% if row.downgraded_by %}<br><span class="muted">خُفّض استناداً إلى {{ row.downgraded_by }}: {{ row.challenge }}</span>{% endif %}{% if row.bias_note %}<br><span class="muted">{{ row.bias_note }}</span>{% endif %}</td>
+    <td>{{ row.source_ar }}</td>
+    <td>{{ row.strength_ar }}</td>
+    {% for mark in row.stances %}<td>{{ mark }}</td>{% endfor %}
+  </tr>
+  {% endfor %}
+  <tr><td></td><td colspan="3"><b>درجة التناقض</b></td>{% for score in matrix.scores %}<td><b>{{ score }}</b></td>{% endfor %}</tr>
+</table>
+{% elif matrix.present %}
+<p class="muted">لم تُنتج الفحوص أي دليل.</p>
+{% else %}
+<p class="muted">هذه القضية محفوظة قبل اعتماد مصفوفة الأدلة، فلا توجد لها مصفوفة.</p>
+{% endif %}
+{% if matrix.challenges %}
+<h3>اعتراضات الفريق الأحمر</h3>
+<ul class="small">
+{% for c in matrix.challenges %}
+  <li><span class="ltr">{{ c.item_id }}</span>: {{ c.alternative }} — {% if c.accepted %}قُبل وخُفّض الدليل{% else %}سُجّل دون أثر لعدم استناده إلى دليل آخر{% endif %}</li>
+{% endfor %}
+</ul>
+{% endif %}
 <div class="card judge">
-  <h3>تقرير القاضي الجنائي النهائي</h3>
+  <h3>التقرير النهائي</h3>
   {% for paragraph in verdict.report_paragraphs %}
   <p class="pre">{{ paragraph }}</p>
   {% endfor %}

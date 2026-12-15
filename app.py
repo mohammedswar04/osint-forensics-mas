@@ -31,18 +31,18 @@ from core.cache_manager import ForensicCacheManager, build_demo_cases
 from core.graph import (
     CACHE_NODE,
     CONTEXT_NODE,
-    DEFENDER_NODE,
+    DECISION_NODE,
     FORENSICS_NODE,
-    GEOCHRONO_NODE,
-    JUDGE_NODE,
+    CLAIM_NODE,
     OSINT_NODE,
     PARALLEL_NODES,
-    PROSECUTOR_NODE,
+    RED_TEAM_NODE,
+    REPORT_NODE,
     build_forensic_graph,
     graph_node_names,
     selected_agent_nodes,
 )
-from core.ingestion import IngestionError, MediaIngestor
+from core.ingestion import IngestionError, LoginWallError, MediaIngestor
 from core.state import InvestigationState
 from exporter.pdf_generator import build_report_context, generate_pdf_report, is_pdf
 
@@ -72,20 +72,20 @@ NODE_LABELS: Dict[str, str] = {
     CONTEXT_NODE: "تحليل الموقف\nSituation analysis",
     FORENSICS_NODE: "الوكيل الجنائي\nForensics",
     OSINT_NODE: "المصادر المفتوحة\nOSINT",
-    GEOCHRONO_NODE: "المكان والطقس\nGeoChrono",
-    PROSECUTOR_NODE: "الادعاء العام\nProsecutor",
-    DEFENDER_NODE: "محامي الشيطان\nDevil's Advocate",
-    JUDGE_NODE: "القاضي\nJudge",
+    CLAIM_NODE: "صحة النص\nClaim check",
+    RED_TEAM_NODE: "الفريق الأحمر\nRed team",
+    DECISION_NODE: "مصفوفة الفرضيات\nRule decision",
+    REPORT_NODE: "كاتب التقرير\nReport",
 }
 NODE_DONE_MESSAGES: Dict[str, str] = {
     CACHE_NODE: "اكتمل فحص الذاكرة المؤقتة وحساب البصمة الإدراكية.",
     CONTEXT_NODE: "اكتمل تحليل الموقف: حُدّد نوع المنشور والفحوص ذات الصلة.",
     FORENSICS_NODE: "أنهى الوكيل الجنائي تحليل مستوى الخطأ والطيف وكشف التوليد.",
     OSINT_NODE: "أنهى وكيل المصادر المفتوحة البحث ومطابقة البصمات والأرشيف.",
-    GEOCHRONO_NODE: "أنهى وكيل المكان والطقس مقارنة المشهد بالسجل المناخي.",
-    PROSECUTOR_NODE: "قدّم الادعاء العام مرافعته وسجّل تقديره الأولي.",
-    DEFENDER_NODE: "قدّم محامي الشيطان مرافعة الدفاع.",
-    JUDGE_NODE: "أصدر القاضي الحكم النهائي.",
+    CLAIM_NODE: "أنهى وكيل التحقق من النص مطابقة العبارات بقواعد التدقيق والأخبار.",
+    RED_TEAM_NODE: "اعترض الفريق الأحمر على الأدلة الداعمة للفرضية المتصدرة.",
+    DECISION_NODE: "حُسب الحكم من مصفوفة الأدلة بالقواعد الثابتة.",
+    REPORT_NODE: "كُتب التقرير العربي حول الحكم المحسوب.",
 }
 NODE_STYLES: Dict[str, Dict[str, str]] = {
     "pending": {"style": "rounded,dashed", "color": "#64748b", "fillcolor": "#1e293b", "fontcolor": "#94a3b8", "penwidth": "1.4"},
@@ -133,6 +133,9 @@ h1, h2, h3 { letter-spacing: 0; }
   -webkit-backdrop-filter: blur(10px);
   margin-bottom: 0.8rem;
 }
+table.matrix { width: 100%; border-collapse: collapse; font-size: 0.92rem; margin-bottom: 0.8rem; }
+table.matrix th, table.matrix td { border-bottom: 1px solid rgba(148, 163, 184, 0.24); padding: 0.4rem 0.5rem; vertical-align: top; }
+table.matrix th { background: rgba(148, 163, 184, 0.12); }
 .verdict {
   border-radius: 16px;
   padding: 1.1rem 1.3rem;
@@ -189,7 +192,7 @@ h1, h2, h3 { letter-spacing: 0; }
 
 @st.cache_resource(show_spinner="جارٍ تحميل الذاكرة المؤقتة ونموذج التضمين…")
 def get_cache_manager() -> ForensicCacheManager:
-    """Shared cache manager (the same instance the judge saves to); seeds demo cases once."""
+    """Shared cache manager (the same instance the report node saves to); seeds demo cases once."""
     manager = get_shared_cache_manager()
     manager.seed_demo_cases()
     return manager
@@ -201,6 +204,13 @@ def get_ingestor() -> MediaIngestor:
     class than the one this script catches, so ingestion errors escaped as raw tracebacks."""
     return MediaIngestor()
 
+
+IMAGE_ROLE_CHOICES: Dict[str, str] = {
+    "": "تلقائي (يحدده تحليل الموقف)",
+    "documentary": "توثيقية: تُقدَّم دليلاً على الحدث نفسه",
+    "illustrative": "توضيحية أو رمزية: لا توثّق الحدث نفسه",
+    "identification": "تعريفية: صورة شخص أو منتج، وعمرها لا يهم",
+}
 
 LOGIN_WALLED_HOSTS: Tuple[str, ...] = (
     "facebook.com",
@@ -217,9 +227,10 @@ LOGIN_WALLED_HOSTS: Tuple[str, ...] = (
 def ingestion_error_message(url: str, exc: Exception) -> str:
     """Arabic explanation of an ingestion failure, with a concrete next step."""
     host = (urlparse(url).hostname or "").lower() if url else ""
-    if any(host == h or host.endswith("." + h) for h in LOGIN_WALLED_HOSTS):
+    walled_host = any(host == h or host.endswith("." + h) for h in LOGIN_WALLED_HOSTS)
+    if isinstance(exc, LoginWallError) or walled_host:
         return (
-            f"تعذّر جلب الصورة من {host}: هذه المنصة تمنع الوصول دون تسجيل دخول، أو أن المنشور غير عام، "
+            f"تعذّر جلب المنشور من {host or 'الرابط'}: المنصة أعادت صفحة تسجيل الدخول بدل المنشور، أو أن المنشور غير عام، "
             "فلا تُتاح الصورة للأدوات الآلية. الحل: افتح المنشور في متصفحك، واحفظ الصورة، ثم استخدم وضع "
             "«رفع صورة + ادعاء» والصق نص المنشور في خانة الادعاء."
         )
@@ -299,14 +310,13 @@ def render_graph(status: Mapping[str, str], use_devils_advocate: bool) -> graphv
             label = label + "\n(غير ذي صلة)"
         dot.node(node, label=label, **NODE_STYLES[state])
     dot.edge(CACHE_NODE, CONTEXT_NODE)
+    after_agents = RED_TEAM_NODE if use_devils_advocate else DECISION_NODE
     for node in PARALLEL_NODES:
         dot.edge(CONTEXT_NODE, node)
-        dot.edge(node, PROSECUTOR_NODE)
+        dot.edge(node, after_agents)
     if use_devils_advocate:
-        dot.edge(PROSECUTOR_NODE, DEFENDER_NODE)
-        dot.edge(DEFENDER_NODE, JUDGE_NODE)
-    else:
-        dot.edge(PROSECUTOR_NODE, JUDGE_NODE)
+        dot.edge(RED_TEAM_NODE, DECISION_NODE)
+    dot.edge(DECISION_NODE, REPORT_NODE)
     return dot
 
 
@@ -324,11 +334,11 @@ def advance_status(status: Dict[str, str], node: str, update: Mapping[str, Any],
         for parallel in PARALLEL_NODES:
             status[parallel] = "running" if parallel in selected else "skipped"
     elif node in PARALLEL_NODES and all(status.get(p) in {"done", "skipped"} for p in PARALLEL_NODES):
-        status[PROSECUTOR_NODE] = "running"
-    elif node == PROSECUTOR_NODE:
-        status[DEFENDER_NODE if use_devils_advocate else JUDGE_NODE] = "running"
-    elif node == DEFENDER_NODE:
-        status[JUDGE_NODE] = "running"
+        status[RED_TEAM_NODE if use_devils_advocate else DECISION_NODE] = "running"
+    elif node == RED_TEAM_NODE:
+        status[DECISION_NODE] = "running"
+    elif node == DECISION_NODE:
+        status[REPORT_NODE] = "running"
 
 
 def build_report(result: Mapping[str, Any]) -> Tuple[bytes, str, str]:
@@ -419,26 +429,35 @@ def render_context_card(context: Mapping[str, Any]) -> None:
         f'<div style="opacity:.8;margin-top:.3rem">⚠️ {esc(context.get("summary"))}</div>' if context["status"] == "default" else ""
     )
     questions = "".join(f"<li>{esc(q)}</li>" for q in context["key_questions"])
+    facts = "".join(f"<li>{esc(f)}</li>" for f in context.get("facts") or [])
+    facts_html = (
+        f'<div style="margin-top:.5rem"><b>الحقائق المستخرجة من النص (بلا كلمات إضافية):</b><ul style="margin:.2rem 0 .4rem">{facts}</ul></div>'
+        if facts
+        else ""
+    )
     expectations = "، ".join(esc(e) for e in context["expectations"])
     checks = "".join(
         f'<div class="row"><span>{"✅" if c["run"] else "⏭️"} {esc(c["name_ar"])}</span>'
         f'<span>{esc(c["interpretation"] if c["run"] else c["reason"]) or "—"}</span></div>'
         for c in context["checks"]
     )
-    st.markdown(
-        f"""<div class="glass cue-card">
+    card = f"""<div class="glass cue-card">
               <div class="cue">🧭 تحليل الموقف (قبل أي فحص تقني)</div>
               <div>{badge(context["claim_type_ar"], "cache")}{badge("الصورة " + context["image_role_short_ar"], "muted")}
                 {badge("عمر الصورة مهم" if context["time_sensitive"] else "عمر الصورة غير مهم", "warn" if context["time_sensitive"] else "ok")}
-                {badge("ضرر الاتهام الخاطئ عالٍ" if context["harm_high"] else "ضرر الاتهام الخاطئ منخفض", "bad" if context["harm_high"] else "muted")}</div>
+                {badge("ضرر الاتهام الخاطئ عالٍ" if context["harm_high"] else "ضرر الاتهام الخاطئ منخفض", "bad" if context["harm_high"] else "muted")}
+                {badge("التصنيف غير مؤكد: شُغّلت كل الفحوص", "warn") if context.get("uncertain") else ""}
+                {badge("دور الصورة حدده المستخدم", "muted") if context.get("user_override") else ""}</div>
               {f'<div style="margin:.35rem 0">{esc(context["summary"])}</div>' if context["status"] != "default" else default_note}
               {f'<div style="opacity:.8;font-size:.92rem">ما تُظهره الصورة: {esc(context["image_subject"])}</div>' if context["image_subject"] else ""}
+              {facts_html}
               <div style="margin-top:.5rem"><b>الأسئلة التي تحسم القضية:</b><ul style="margin:.2rem 0 .4rem">{questions}</ul></div>
               {f'<div style="font-size:.92rem;opacity:.85"><b>أمور طبيعية في هذا النوع ولا تُحتسب ضده:</b> {expectations}</div>' if expectations else ""}
               <div style="margin-top:.5rem"><b>الفحوص:</b>{checks}</div>
-            </div>""",
-        unsafe_allow_html=True,
-    )
+            </div>"""
+    # One line: an empty optional badge leaves a blank line, which ends Markdown's HTML block
+    # and makes Streamlit print the rest of the card as an indented code block.
+    st.markdown("".join(line.strip() for line in card.splitlines()), unsafe_allow_html=True)
 
 
 def render_verdict_banner(result: Mapping[str, Any], ctx: Mapping[str, Any]) -> None:
@@ -453,19 +472,10 @@ def render_verdict_banner(result: Mapping[str, Any], ctx: Mapping[str, Any]) -> 
     if source == "fallback":
         badges += badge("نسخة احتياطية من الكود", "warn")
 
-    use_da = bool(ctx["court"]["defender_present"])
-    initial, final = verdict["initial_guess"], verdict["category"]
-    if not initial:
-        note = "لم يُسجَّل تقدير أولي للادعاء العام."
-    elif initial == final:
-        note = f"أكدت المحكمة التقدير الأولي للادعاء العام ({verdict['initial_guess_ar']})."
-    elif use_da and final in {"Authentic", "Inconclusive", "Out-of-Context"} and initial in {"AI-Generated", "Digitally Manipulated"}:
-        note = (
-            f"منع محامي الشيطان إيجابية كاذبة محتملة: التقدير الأولي كان «{verdict['initial_guess_ar']}» "
-            f"وانتهت المحكمة إلى «{verdict['label_ar']}»."
-        )
-    else:
-        note = f"عدّلت المحكمة التقدير الأولي من «{verdict['initial_guess_ar']}» إلى «{verdict['label_ar']}»."
+    final = verdict["category"]
+    note = ctx["matrix"]["reason"] if ctx["matrix"]["present"] else "هذه القضية محفوظة قبل اعتماد مصفوفة الأدلة، فلا توجد لها مصفوفة؛ حكمها وتقريرها من الإصدار السابق."
+    if verdict["changed_by_red_team"]:
+        note += f" قبل اعتراضات الفريق الأحمر كانت القواعد تعطي «{verdict['initial_guess_ar']}»."
 
     st.markdown(
         f"""
@@ -478,6 +488,29 @@ def render_verdict_banner(result: Mapping[str, Any], ctx: Mapping[str, Any]) -> 
         """,
         unsafe_allow_html=True,
     )
+    risk = ctx["matrix"].get("risk") or {}
+    if risk.get("present"):
+        st.markdown("**كيف حُسبت نسبة الخطورة** — معادلة ثابتة لكل الأخبار: النسبة = 100 × Σ(الوزن × الدرجة) ÷ Σ أوزان المحاور المفحوصة")
+        body = "".join(
+            f"<tr><td>{esc(r['title'])}</td><td style='text-align:center'>{r['weight_pct']}%</td>"
+            f"<td style='text-align:center'>{r['effective_pct']}%</td><td style='text-align:center'>{esc(r['score'])}</td>"
+            f"<td style='text-align:center'><b>{esc(r['contribution'])}</b></td><td class='small'>{esc(r['basis'])}</td></tr>"
+            for r in risk["rows"]
+        )
+        st.markdown(
+            '<table class="matrix"><tr><th>المحور</th><th>الوزن الثابت</th><th>الوزن بعد الاستبعاد</th>'
+            f'<th>الدرجة (0–1)</th><th>المساهمة</th><th>الأساس</th></tr>{body}'
+            f'<tr><td colspan="4"><b>المجموع</b></td><td style="text-align:center"><b>{esc(risk["total"])}</b></td><td></td></tr></table>',
+            unsafe_allow_html=True,
+        )
+    questions = ctx["matrix"].get("questions") or []
+    if questions:
+        rows = "".join(
+            f"<tr><td><b>{esc(q['title'])}</b></td><td>{badge(q['answer'], {'green': 'ok', 'red': 'bad'}.get(q['tone'], 'warn'))}</td>"
+            f"<td class='small'>{esc(q['basis'])}</td></tr>"
+            for q in questions
+        )
+        st.markdown(f'<table class="matrix">{rows}</table>', unsafe_allow_html=True)
     col_risk, col_conf, col_dl = st.columns([2, 1, 1])
     with col_risk:
         st.markdown(f"**درجة الخطورة:** {verdict['risk_pct']}%")
@@ -559,6 +592,8 @@ def render_visual_tab(result: Mapping[str, Any], ctx: Mapping[str, Any]) -> None
         st.metric("بيانات اعتماد C2PA", "موجودة" if forensics["c2pa_present"] else "غير موجودة")
         if forensics.get("method"):
             st.markdown(f'طريقة التقدير: <span class="ltr">{esc(forensics["method"])}</span>', unsafe_allow_html=True)
+        if forensics.get("calibration_note"):
+            st.caption("المعايرة: " + str(forensics["calibration_note"]))
         if forensics["signatures"]:
             st.error("تواقيع أدوات توليد في الملف: " + "، ".join(forensics["signatures"]))
     for title, text in (("تحليل مستوى الخطأ", forensics.get("ela_note")), ("التحليل الطيفي", forensics.get("spectral_note")), ("بيانات الاعتماد", forensics.get("c2pa_note"))):
@@ -595,6 +630,26 @@ def timeline_html(events: Iterable[Tuple[str, str, str]]) -> str:
     return f'<div class="timeline">{items}</div>'
 
 
+def render_reverse_search(osint: Mapping[str, Any], reverse_links: Mapping[str, Any]) -> None:
+    """Automated reverse search status plus manual links the user can open (not part of the verdict)."""
+    auto = osint.get("reverse_search") or {}
+    if auto.get("status") == "completed":
+        st.caption(f"البحث العكسي الآلي ({auto.get('provider', '')}): {auto.get('results', 0)} نتيجة بصرية فُحصت بالبصمة.")
+    elif auto.get("reason_ar"):
+        st.caption(f"البحث العكسي الآلي: {auto['reason_ar']}")
+    hint = (
+        "افتح البحث العكسي يدوياً بالصورة نفسها:"
+        if reverse_links.get("by_url")
+        else "ارفع الصورة يدوياً في أحد محركات البحث العكسي:"
+    )
+    links = " &nbsp;·&nbsp; ".join(safe_link(item["url"], item["name"]) for item in reverse_links.get("links", []))
+    st.markdown(
+        f'<div class="glass" style="font-size:.92rem">🔁 {hint} {links}'
+        '<div style="opacity:.7;font-size:.85rem">نتائج هذه الروابط لا تدخل في الحكم الآلي.</div></div>',
+        unsafe_allow_html=True,
+    )
+
+
 def render_osint_tab(ctx: Mapping[str, Any]) -> None:
     osint = ctx["osint"]
     if osint["status"] == "skipped":
@@ -604,6 +659,7 @@ def render_osint_tab(ctx: Mapping[str, Any]) -> None:
         st.warning(f"لم يكتمل التتبع في المصادر المفتوحة: {osint.get('reason') or 'سبب غير معروف'}")
     recycled = osint["is_recycled"]
     recycled_badge = badge("صورة معاد تدويرها", "bad") if recycled is True else badge("لا تسبق الحدث", "ok") if recycled is False else badge("إعادة التدوير: غير معروف", "muted")
+    render_reverse_search(osint, ctx["reverse_links"])
     c1, c2, c3 = st.columns(3)
     c1.metric("أقدم ظهور معروف", osint["earliest_date"] or "غير معروف")
     c2.metric("التاريخ المزعوم للحدث", osint["claimed_date"] or "غير محدد")
@@ -658,68 +714,82 @@ def render_osint_tab(ctx: Mapping[str, Any]) -> None:
         st.caption("حدود التحليل: " + str(osint["limitations"]))
 
 
-def render_geo_tab(ctx: Mapping[str, Any]) -> None:
-    geo = ctx["geo"]
-    if geo["status"] == "skipped":
-        st.info(f"لم يُشغَّل فحص المكان والطقس لأنه غير ذي صلة بهذا المنشور: {geo.get('skip_reason') or ''}")
+def render_claim_tab(ctx: Mapping[str, Any]) -> None:
+    claim = ctx["claim"]
+    if claim["status"] == "skipped":
+        st.info(f"لم يُشغَّل التحقق من النص: {claim.get('skip_reason') or ''}")
         return
-    if geo["status"] not in {"completed", "missing"}:
-        st.warning(f"لم يكتمل التحقق الجغرافي والزمني: {geo.get('reason') or 'سبب غير معروف'}")
-    c1, c2, c3 = st.columns(3)
-    c1.metric("الموقع المزعوم", geo["location"] or "غير محدد")
-    c2.metric("التاريخ المزعوم", geo["date"] or "غير محدد")
-    flagged = geo["weather_contradiction"] or geo["chrono_contradiction"] or bool(geo["contradictions"])
-    with c3:
-        st.markdown("**نتيجة المقارنة**")
-        st.markdown(badge("تناقض مرصود", "bad") if flagged else badge("لا تناقض مرصود", "ok"), unsafe_allow_html=True)
-    if geo.get("archive_note"):
-        st.caption(str(geo["archive_note"]))
+    if claim["status"] == "missing":
+        st.info("لم يُسجَّل تحقق من النص لهذه القضية.")
+        return
+    if claim["status"] != "completed":
+        st.warning(f"لم يكتمل التحقق من النص: {claim.get('reason') or 'سبب غير معروف'}")
+        return
+    note = " · نفتها جهة تدقيق حقائق" if claim["refuted_by_fact_check"] else ""
+    st.markdown(f"**النتيجة العامة:** {badge(claim['overall_ar'] + note, claim['tone'])}", unsafe_allow_html=True)
+    if not claim["claims"] and claim.get("summary"):
+        st.info(str(claim["summary"]))
+    for item in claim["claims"]:
+        sources = "".join(
+            f'<div class="meta">{esc(src["stance_ar"])}: {safe_link(src["url"], src["title"])}'
+            f'{" (" + esc(src["publisher"]) + ")" if src["publisher"] else ""}'
+            f'{" · تدقيق: " + esc(src["rating"]) if src["is_fact_check"] else ""}'
+            f'{"<br>" + esc(src["note"]) if src["note"] else ""}</div>'
+            for src in item["sources"]
+        ) or '<div class="meta">لا مصادر.</div>'
+        st.markdown(
+            f"""<div class="glass source-card">
+                  <div class="title">«{esc(item['statement'])}» {badge(item['status_ar'], item['tone'])}</div>
+                  <div>{esc(item['explanation'])}</div>
+                  {sources}
+                </div>""",
+            unsafe_allow_html=True,
+        )
+    if claim.get("limitations"):
+        st.caption("حدود التحليل: " + str(claim["limitations"]))
 
-    rows = geo["weather_rows"]
-    if rows:
-        for start in range(0, len(rows), 3):
-            columns = st.columns(3)
-            for column, row in zip(columns, rows[start : start + 3]):
-                css = "glass cue-card flagged" if row["contradiction"] else "glass cue-card"
-                column.markdown(
-                    f"""<div class="{css}">
-                          <div class="cue">{'⚠️ ' if row['contradiction'] else ''}{esc(row['cue_ar'])}</div>
-                          <div class="row"><span>الصورة</span><span>{esc(row['visual'])}</span></div>
-                          <div class="row"><span>Open-Meteo</span><span>{esc(row['archive'])}</span></div>
-                        </div>""",
-                    unsafe_allow_html=True,
-                )
+
+def render_matrix_tab(ctx: Mapping[str, Any]) -> None:
+    matrix, verdict = ctx["matrix"], ctx["verdict"]
+    st.caption(
+        "كل دليل يُقيَّم مقابل كل فرضية: ✔ يتسق معها، ✘ يناقضها، · محايد. قوة الدليل تحددها قاعدة ثابتة "
+        "(قوي=3، متوسط=2، ضعيف=1)، والحكم يُحسب من المصفوفة لا من نموذج لغوي."
+    )
+    if not matrix["present"]:
+        st.info("هذه القضية محفوظة قبل اعتماد مصفوفة الأدلة، فلا توجد لها مصفوفة؛ حكمها وتقريرها من الإصدار السابق.")
+    elif matrix["rows"]:
+        header = "".join(f"<th>{esc(h)}</th>" for h in matrix["hypotheses_ar"])
+        body = ""
+        for row in matrix["rows"]:
+            note = (
+                f'<div style="opacity:.75;font-size:.85rem">⬇️ خُفّض استناداً إلى {esc(row["downgraded_by"])}: {esc(row["challenge"])}</div>'
+                if row["downgraded_by"]
+                else ""
+            )
+            if row.get("bias_note"):
+                note += f'<div style="opacity:.75;font-size:.85rem">⚖️ {esc(row["bias_note"])}</div>'
+            links = " ".join(safe_link(u, "↗") for u in row["urls"][:2])
+            cells = "".join(f'<td style="text-align:center">{esc(m)}</td>' for m in row["stances"])
+            body += (
+                f'<tr><td class="ltr">{esc(row["id"])}</td><td>{esc(row["statement"])} {links}{note}</td>'
+                f'<td>{esc(row["source_ar"])}</td><td>{esc(row["strength_ar"])}</td>{cells}</tr>'
+            )
+        scores = "".join(f'<td style="text-align:center"><b>{esc(v)}</b></td>' for v in matrix["scores"])
+        st.markdown(
+            f'<table class="matrix"><tr><th>#</th><th>الدليل</th><th>المصدر</th><th>القوة</th>{header}</tr>{body}'
+            f'<tr><td></td><td colspan="3"><b>درجة التناقض (الأقل يتصدر)</b></td>{scores}</tr></table>',
+            unsafe_allow_html=True,
+        )
     else:
-        st.info("لا تتوفر إشارات بصرية لهذه القضية.")
-
-    if geo["contradictions"]:
-        st.markdown("#### التناقضات المرصودة")
-        for item in geo["contradictions"]:
-            strength = f" ({item['strength_ar']})" if item.get("strength_ar") else ""
-            st.error(f"{item['explanation_ar']}{strength}")
-    if geo["visual_anomalies"]:
-        st.markdown("#### شذوذات بصرية رصدها نموذج الرؤية")
-        for anomaly in geo["visual_anomalies"]:
-            st.markdown(f"- {anomaly}")
-    if geo.get("summary"):
-        st.markdown(f'<div class="glass"><b>الخلاصة:</b> {esc(geo["summary"])}</div>', unsafe_allow_html=True)
-    if geo.get("limitations"):
-        st.caption("حدود التحليل: " + str(geo["limitations"]))
-
-
-def render_court_tab(ctx: Mapping[str, Any]) -> None:
-    court, verdict = ctx["court"], ctx["verdict"]
-    with st.chat_message("prosecutor", avatar="⚖️"):
-        st.markdown("**⚖️ المدعي العام (Prosecutor)**")
-        if court["initial_guess_ar"]:
-            st.caption(f"التقدير الأولي قبل سماع الدفاع: {court['initial_guess_ar']}")
-        st.markdown(court["prosecutor"] or "لا توجد مرافعة مسجّلة.")
-    with st.chat_message("defender", avatar="🛡️"):
-        st.markdown("**🛡️ محامي الشيطان (Devil's Advocate)**")
-        st.markdown(court["defender"] if court["defender_present"] else "لم تُعقد مرافعة دفاع في هذا التشغيل (وضع المقارنة دون محامي الشيطان).")
-    with st.chat_message("judge", avatar="👨‍⚖️"):
-        st.markdown("**👨‍⚖️ القاضي الجنائي (Judge)**")
-        st.markdown(f"**الحكم:** {verdict['label_ar']} — درجة الخطورة {verdict['risk_pct']}% — الثقة {verdict['confidence_pct']}%")
+        st.info("لم تُنتج الفحوص أي دليل؛ لذلك الحكم «غير حاسمة».")
+    if matrix["present"]:
+        st.markdown(f"**سبب الحكم:** {matrix['reason'] or '—'}")
+    if matrix["challenges"]:
+        st.markdown("#### اعتراضات الفريق الأحمر")
+        for c in matrix["challenges"]:
+            outcome = "قُبل وخُفّض الدليل" if c["accepted"] else "سُجّل دون أثر لعدم استناده إلى دليل آخر"
+            st.markdown(f"- **{c['item_id']}**: {c['alternative']} — _{outcome}_")
+    with st.expander("التقرير النهائي", expanded=True):
         for paragraph in verdict["report_paragraphs"]:
             st.markdown(paragraph.replace("\n", "  \n"))
 
@@ -746,15 +816,17 @@ def render_result() -> None:
     with st.expander("مخطط الوكلاء", expanded=False):
         st.graphviz_chart(render_graph(status, use_da), width="stretch")
 
-    tabs = st.tabs(["🔬 الفحص البصري و AI", "🌐 التتبع والمصادر", "🌦️ المكان والطقس", "⚖️ سجل المناظرة القضائية"])
+    tabs = st.tabs(
+        ["🔬 الفحص البصري و AI", "🌐 التتبع والمصادر", "📰 صحة النص", "🧮 مصفوفة الأدلة"]
+    )
     with tabs[0]:
         render_visual_tab(result, ctx)
     with tabs[1]:
         render_osint_tab(ctx)
     with tabs[2]:
-        render_geo_tab(ctx)
+        render_claim_tab(ctx)
     with tabs[3]:
-        render_court_tab(ctx)
+        render_matrix_tab(ctx)
     if ctx["errors"]:
         with st.expander(f"ملاحظات تقنية ({len(ctx['errors'])})"):
             for item in ctx["errors"]:
@@ -777,7 +849,7 @@ def sidebar() -> Tuple[str, bool]:
     with st.sidebar:
         st.markdown("### لوحة التحكم")
         mode = st.radio("وضع الإدخال", [MODE_UPLOAD, MODE_URL, MODE_DEMO], index=2, key="mode")
-        use_da = st.toggle("تفعيل محامي الشيطان", value=True, key="use_da", help="أوقفه لتشغيل وضع المقارنة (Ablation) دون مرافعة الدفاع.")
+        use_da = st.toggle("تفعيل الفريق الأحمر", value=True, key="use_da", help="أوقفه لتشغيل وضع المقارنة (Ablation) دون اعتراضات الفريق الأحمر.")
         st.toggle(
             "إعادة التحليل دون الذاكرة المؤقتة",
             value=False,
@@ -849,6 +921,13 @@ def input_panel(mode: str, use_da: bool) -> None:
     c1, c2 = st.columns(2)
     claimed_date = c1.date_input("التاريخ المزعوم (اختياري)", value=None, key="claimed_date")
     claimed_place = c2.text_input("المكان المزعوم (اختياري)", key="claimed_place")
+    image_role = st.selectbox(
+        "دور الصورة في المنشور",
+        list(IMAGE_ROLE_CHOICES),
+        format_func=lambda key: IMAGE_ROLE_CHOICES[key],
+        key="image_role",
+        help="اتركه «تلقائي» ليحدده تحليل الموقف. اختر يدوياً إذا كنت تعرف دور الصورة، فيُبنى عليه اختيار الفحوص.",
+    )
     if not st.button("🔎 بدء التحقيق", type="primary", key="start"):
         return
 
@@ -875,6 +954,7 @@ def input_panel(mode: str, use_da: bool) -> None:
         logger.exception("Unexpected ingestion failure")
         st.error(f"خطأ غير متوقع أثناء استيعاب المدخل: {type(exc).__name__}: {exc}")
         return
+    state["user_image_role"] = image_role or None
     run_live_investigation(state, use_da)  # type: ignore[arg-type]
 
 
@@ -882,7 +962,7 @@ def main() -> None:
     st.markdown(CSS, unsafe_allow_html=True)
     st.markdown(
         '<div class="hero-title">🔎 منصة التحقق الجنائي الرقمي</div>'
-        '<div class="hero-sub">تحقق متعدد الوكلاء من مصدر الصور الإخبارية: تحليل جنائي، مصادر مفتوحة، اتساق جغرافي وزمني، ومحكمة عدائية.</div>',
+        '<div class="hero-sub">تحقق متعدد الوكلاء من الخبر كاملاً: صحة النص (الحقائق فقط)، وهل الصورة مولّدة أو معدّلة، وهل تخص الخبر، ثم مصفوفة أدلة بقواعد ثابتة يراجعها فريق أحمر ونسبة خطورة بأوزان معلنة.</div>',
         unsafe_allow_html=True,
     )
     mode, use_da = sidebar()

@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}تحقّق من خبر{% endblock %}
+{% block content %}
+<section class="page-head">
+  <h1 class="giant split">{{ "ماذا تريد أن تتحقق منه؟" | words }}</h1>
+  <p class="lede">تحليل منشور جديد يستغرق بين أربع دقائق وعشر، معظمها في البحث عن نسخ سابقة للصورة. القضايا المحفوظة تُفتح فوراً.</p>
+</section>
+
+{% if error %}
+<div class="alert" role="alert"><b>لم يبدأ التحقيق.</b> {{ error }}</div>
+{% endif %}
+
+<section class="workbench">
+  <div class="modes" role="tablist" aria-label="طريقة الإدخال">
+    <button role="tab" type="button" data-mode="url" aria-selected="{{ 'true' if mode == 'url' else 'false' }}">رابط منشور</button>
+    <button role="tab" type="button" data-mode="upload" aria-selected="{{ 'true' if mode == 'upload' else 'false' }}">رفع صورة</button>
+    <button role="tab" type="button" data-mode="demo" aria-selected="{{ 'true' if mode == 'demo' else 'false' }}">قضية محفوظة</button>
+  </div>
+
+  <div class="panels">
+    {% if access_required and not access_ok %}
+    <form class="panel lock" data-panel="url upload" method="post" action="{{ url_for('access') }}">
+      <h2>التحليل الحي يحتاج رمز وصول</h2>
+      <p>التحليل يستهلك حصص النماذج المجانية لصاحب المشروع. القضايا المحفوظة متاحة للجميع.</p>
+      <label class="field"><span>رمز الوصول</span><input type="password" name="access_code" autocomplete="off" required></label>
+      <button class="btn primary" type="submit">فتح التحليل الحي</button>
+    </form>
+    {% else %}
+    <form class="panel" data-panel="url upload" method="post" action="{{ url_for('start_investigation') }}" enctype="multipart/form-data">
+      <input type="hidden" name="mode" value="{{ mode if mode in ('url', 'upload') else 'url' }}">
+      <label class="field only-url"><span>رابط المنشور أو المقال</span>
+        <input type="url" name="url" dir="ltr" placeholder="https://" inputmode="url">
+      </label>
+      <label class="field only-upload drop"><span>صورة المنشور</span>
+        <input type="file" name="image" accept="image/*">
+        <em class="drop-hint">اسحب الصورة هنا أو اختر ملفاً (حتى 25 ميغابايت)</em>
+      </label>
+      <label class="field"><span class="only-url">نص المنشور (اختياري، يُؤخذ من الصفحة إن تركته فارغاً)</span><span class="only-upload">نص المنشور</span>
+        <textarea name="claim" rows="4" placeholder="الصق النص كما نُشر، بكلمات الإثارة والوسوم. سيحذفها النظام ويُبقي الحقائق."></textarea>
+      </label>
+      <div class="row2">
+        <label class="field"><span>تاريخ الحدث كما يزعمه المنشور (اختياري)</span><input type="date" name="claimed_date"></label>
+        <label class="field"><span>المكان (اختياري)</span><input type="text" name="claimed_place" placeholder="مثال: بيروت"></label>
+      </div>
+      <details class="more">
+        <summary>خيارات متقدمة</summary>
+        <label class="field"><span>دور الصورة في المنشور</span>
+          <select name="image_role">{% for key, label in roles.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+        </label>
+        <label class="check"><input type="checkbox" name="red_team" checked> <span>تشغيل الفريق الأحمر (أوقفه للمقارنة فقط)</span></label>
+        <label class="check"><input type="checkbox" name="refresh_cache"> <span>تجاهل النتيجة المحفوظة وأعد التحليل</span></label>
+      </details>
+      <button class="btn primary big" type="submit">ابدأ التحقق</button>
+    </form>
+    {% endif %}
+
+    <div class="panel" data-panel="demo">
+      <h2>قضايا محفوظة</h2>
+      <p>حالتان عربيتان توضيحيتان تُحمَّلان من الذاكرة المؤقتة دون إنترنت ودون أي نموذج لغوي.</p>
+      <ul class="cases">
+        {% for case_id, label in demo_cases.items() %}
+        <li>
+          <form method="post" action="{{ url_for('demo') }}">
+            <input type="hidden" name="case_id" value="{{ case_id }}">
+            <button class="case-btn" type="submit">{{ label }}</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/investigate.js') }}"></script>{% endblock %}

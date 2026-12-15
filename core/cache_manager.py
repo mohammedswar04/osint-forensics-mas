@@ -48,9 +48,6 @@ _TEXT_KEYS: tuple[str, ...] = (
     "image_path",
     "ela_image_path",
     "image_phash",
-    "prosecutor_argument",
-    "initial_verdict_guess",
-    "defender_argument",
     "original_image_path",
 )
 # Chroma metadata cannot hold None; these keys round-trip "" back to None.
@@ -61,13 +58,16 @@ _JSON_KEYS: tuple[str, ...] = (
     "case_context",
     "forensics_report",
     "osint_report",
-    "geochrono_report",
+    "claim_report",
+    "evidence_items",
+    "red_team_challenges",
+    "decision",
     "final_verdict",
     "source_metadata",
     "evidence_log",
     "errors",
 )
-_LIST_JSON_KEYS: frozenset[str] = frozenset({"evidence_log", "errors"})
+_LIST_JSON_KEYS: frozenset[str] = frozenset({"evidence_log", "errors", "evidence_items", "red_team_challenges"})
 
 
 @dataclass(frozen=True)
@@ -437,43 +437,6 @@ def _refinery_fire_case() -> InvestigationState:
             "مؤرشف."
         ),
     }
-    state["geochrono_report"] = {
-        "status": "completed",
-        "claimed_location": None,
-        "claimed_date": "2026-03-14",
-        "vlm_observations": {
-            "sky": "سماء صافية تقريباً باستثناء عمود الدخان الكثيف",
-            "ground": "أرض جافة ولا تظهر برك ماء أو انعكاسات مطر",
-            "shadows": "ظلال حادة وواضحة تدل على شمس مباشرة",
-            "precipitation_visible": False,
-        },
-        "weather_archive": {
-            "status": "not_applicable",
-            "reason_ar": "لم يحدد الادعاء موقعاً دقيقاً، فلم تُستعلم بيانات Open-Meteo التاريخية.",
-        },
-        "consistency": "inconsistent_with_claim",
-        "confidence": 0.65,
-        "summary_ar": (
-            "الادعاء يصف أمطاراً غزيرة، بينما يُظهر المشهد أرضاً جافة وظلالاً حادة وسماءً صافية؛ "
-            "هذا يتعارض مع الوصف الجوي الوارد في الادعاء نفسه."
-        ),
-        "limitations_ar": (
-            "دون موقع محدد لا يمكن مقارنة المشهد بسجل الطقس الفعلي، والتعارض هنا مع نص الادعاء "
-            "لا مع بيانات مناخية."
-        ),
-    }
-    state["prosecutor_argument"] = (
-        "الادعاء كاذب في سياقه: الصورة نفسها منشورة منذ يوليو 2018 بتطابق بصري شبه تام "
-        "(مسافة هامينغ 2)، والمشهد جاف ومشمس بينما يزعم الادعاء أمطاراً غزيرة. يُضاف إلى ذلك "
-        "غياب بيانات EXIF، ما قد يشير إلى محاولة إخفاء أصل الصورة."
-    )
-    state["initial_verdict_guess"] = Verdict.OUT_OF_CONTEXT.value
-    state["defender_argument"] = (
-        "أُسلّم بأن الصورة قديمة، لكن الادعاء بإخفاء الأصل عبر حذف EXIF ضعيف: منصات التواصل تحذف "
-        "هذه البيانات تلقائياً، وخريطة ELA المتجانسة تتسق مع إعادة الضغط لا مع التعديل. لا يوجد "
-        "أي دليل على تعديل البكسلات، فلا يجوز وصف الصورة بأنها معدّلة رقمياً؛ أقصى ما تثبته "
-        "الأدلة أنها صورة حقيقية في غير سياقها."
-    )
     state["final_verdict"] = dict(
         make_final_verdict(
             category=Verdict.OUT_OF_CONTEXT.value,
@@ -490,8 +453,6 @@ def _refinery_fire_case() -> InvestigationState:
                 "تقديرات احتمالية. غياب EXIF لا يُعتد به دليلاً على التلاعب لأن المنصات تحذفه.\n\n"
                 "المصادر المفتوحة: تطابق مؤكد ببصمة pHash (مسافة 2) مع مقال منشور في 14 يوليو "
                 "2018، وأكد أرشيف Wayback وجود الصفحة في ذلك التاريخ. هذا هو الدليل الحاسم.\n\n"
-                "الاتساق الجغرافي-الزمني: المشهد جاف ومشمس، خلافاً لما يزعمه الادعاء من أمطار "
-                "غزيرة. لم تُقارن الصورة ببيانات طقس فعلية لعدم تحديد الموقع.\n\n"
                 "حدود التحليل: قد توجد نسخة أقدم غير مؤرشفة، ولا يمكن تحديد مكان التقاط الصورة "
                 "بدقة من الأدلة المتاحة.\n\n"
                 "التوصية: عدم تداول الصورة على أنها توثيق لحدث اليوم، والإشارة إلى مصدرها الأصلي."
@@ -501,7 +462,6 @@ def _refinery_fire_case() -> InvestigationState:
     state["evidence_log"] = [
         "ingestion: EXIF absent (common after platform recompression; weak evidence)",
         "osint: confirmed pHash match (distance 2) dated 2018-07-14, predates claimed event",
-        "geochrono: dry scene and hard shadows contradict the claimed heavy rain",
     ]
     return state
 
@@ -589,47 +549,6 @@ def _ai_flood_case() -> InvestigationState:
             "أصلية."
         ),
     }
-    state["geochrono_report"] = {
-        "status": "completed",
-        "claimed_location": None,
-        "claimed_date": None,
-        "vlm_observations": {
-            "lighting": "إضاءة نهارية ناعمة رغم أن الادعاء يتحدث عن الليلة الماضية",
-            "anomalies": [
-                "يد أحد الأشخاص تظهر بستة أصابع وتندمج مع حاجز الشرفة",
-                "انعكاسات المباني على سطح الماء لا تطابق المباني الظاهرة: سيارة حمراء بلا انعكاس "
-                "ونوافذ منعكسة لا وجود لها في الأصل",
-                "لافتات المحلات تحمل حروفاً مشوهة غير مقروءة",
-                "حركة الماء حول السيارات لا تُحدث أمواجاً أو رذاذاً متسقاً مع اتجاه التيار",
-            ],
-        },
-        "weather_archive": {
-            "status": "not_applicable",
-            "reason_ar": "لم يحدد الادعاء موقعاً ولا تاريخاً دقيقاً، فلم تُستعلم بيانات Open-Meteo.",
-        },
-        "consistency": "physically_implausible_scene",
-        "confidence": 0.75,
-        "summary_ar": (
-            "رصد نموذج الرؤية شذوذات تشريحية وانعكاسات غير متسقة فيزيائياً، وهي أنماط مميزة "
-            "للصور المولّدة."
-        ),
-        "limitations_ar": (
-            "قراءة نموذج الرؤية للمشهد قد تخطئ في التفاصيل الصغيرة، والإضاءة النهارية قد تعني "
-            "التقاط الصورة صباحاً لا تزييفها."
-        ),
-    }
-    state["prosecutor_argument"] = (
-        "الصورة مولّدة بالذكاء الاصطناعي: المصنّف يقدّر الاحتمال بـ93%، والطيف الترددي يحمل قمماً "
-        "دورية مميزة لنماذج الانتشار، ونموذج الرؤية رصد يداً بستة أصابع وانعكاسات مستحيلة "
-        "فيزيائياً ولافتات بحروف مشوهة. ولا يوجد أي مصدر سابق للصورة."
-    )
-    state["initial_verdict_guess"] = Verdict.AI_GENERATED.value
-    state["defender_argument"] = (
-        "المصنّف الآلي قد يخطئ مع الصور شديدة الضغط، والقمم الطيفية قد تنتج عن إعادة التحجيم، "
-        "وغياب مصدر سابق لا يثبت التوليد لأن البحث النصي ليس بحثاً عكسياً عن الصور. كما أن "
-        "الإضاءة النهارية قد تعني التقاطها صباح اليوم التالي. ومع ذلك، فإن الشذوذ التشريحي "
-        "والانعكاسات المستحيلة أدلة بصرية مستقلة يصعب تفسيرها بالضغط أو التحجيم."
-    )
     state["final_verdict"] = dict(
         make_final_verdict(
             category=Verdict.AI_GENERATED.value,
@@ -638,18 +557,12 @@ def _ai_flood_case() -> InvestigationState:
             detailed_arabic_report=(
                 f"{_DEMO_NOTICE_AR}\n\n"
                 "الحكم: مفبركة بالذكاء الاصطناعي.\n\n"
-                "ملخص: تتقاطع ثلاثة أدلة مستقلة على أن الصورة مولّدة: تقدير المصنّف، والبصمة "
-                "الطيفية، والشذوذات البصرية التي رصدها نموذج الرؤية.\n\n"
+                "ملخص: يتقاطع دليلان مستقلان على أن الصورة مولّدة: تقدير المصنّف والبصمة "
+                "الطيفية.\n\n"
                 "الأدلة الجنائية: قدّر مصنّف الصور احتمال التوليد بنحو 93%، وأظهر التحليل الطيفي "
-                "قمماً دورية تتسق مع نماذج الانتشار. هذه تقديرات احتمالية؛ وقد أخذت المحكمة "
-                "باعتراض الدفاع بأن كلاً منها منفرداً غير حاسم.\n\n"
-                "الأدلة البصرية: يد بستة أصابع تندمج مع حاجز الشرفة، وانعكاسات على سطح الماء لا "
-                "تطابق المباني والسيارات الظاهرة، ولافتات بحروف مشوهة. هذه الأنماط لا يفسرها "
-                "ضغط الصورة ولا إعادة تحجيمها، وهي ما رجّح الحكم.\n\n"
+                "قمماً دورية تتسق مع نماذج الانتشار. هذه تقديرات احتمالية، وكل منها منفرداً غير حاسم.\n\n"
                 "المصادر المفتوحة: لم يُعثر على تطابق مؤكد، والنتيجة \"غير معروف\". هذا لا يدعم "
                 "الأصالة ولا ينفيها.\n\n"
-                "الاتساق الجغرافي-الزمني: لم يحدد الادعاء موقعاً ولا تاريخاً دقيقاً، فلم تُجرَ "
-                "مقارنة بسجل الطقس.\n\n"
                 "حدود التحليل: لا يمكن تحديد نموذج التوليد المستخدم، ويبقى احتمال ضئيل لصورة "
                 "حقيقية خضعت لتحرير مكثف بأدوات توليدية.\n\n"
                 "التوصية: عدم تداول الصورة على أنها توثيق لسيول حقيقية."
@@ -659,7 +572,6 @@ def _ai_flood_case() -> InvestigationState:
     state["evidence_log"] = [
         "forensics: ViT AI probability 0.93 (probabilistic)",
         "forensics: periodic FFT peaks consistent with diffusion upsampling (supporting, not decisive)",
-        "geochrono: six-finger hand, inconsistent water reflections, garbled signage",
         "osint: no confirmed match; recycling status unknown",
     ]
     return state

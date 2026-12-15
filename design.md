@@ -1,19 +1,33 @@
 # Design — OSINT Disinformation & Media Provenance Multi-Agent System
 
 Companion to [SPEC.md](SPEC.md) and [requirements.md](requirements.md). This document
-describes the technical architecture. Sections marked *(Phase N)* describe components that
-are specified now and built in that phase.
+describes the technical architecture as built (updated 2026-12-12).
 
 ## 1. Module map
 
 ```
-config.py               Settings (from .env) + LLMRouter (cloud → Ollama fallback)
-core/state.py           InvestigationState, Verdict enum, FinalVerdict, helpers
-core/ingestion.py       MediaIngestor: URL scraping, image verification, EXIF, clean copy
-core/cache_manager.py   ForensicCacheManager: ChromaDB + pHash + demo cases
-core/security_guard.py  ForensicSecurityGuard (Phase 2)
-core/graph.py           build_graph(use_devils_advocate) (Phase 5)
-agents/*.py             forensics, osint, geochrono, court agents (Phases 3–5)
+config.py                 Settings (from .env) + LLMRouter (cloud → Ollama fallback, court tier)
+core/state.py             InvestigationState, Verdict enum, FinalVerdict, PIPELINE_VERSION
+core/ingestion.py         MediaIngestor: URL scraping, login-wall rejection, EXIF, clean copy
+core/cache_manager.py     ForensicCacheManager: ChromaDB + pHash + demo cases
+core/security_guard.py    ForensicSecurityGuard
+core/graph.py             build_forensic_graph(use_devils_advocate, use_cache, use_context_analysis)
+core/evidence.py          EvidenceItem, RULES (strength + stance), GROUNDING, extract_evidence()
+core/factcheck_archive.py local archive of fact-checked images (pHash), benchmark exclusions
+core/image_match.py       confirm_match(): ORB + RANSAC, full / crop / mirror
+agents/context_agent.py   situation analysis and routing rules
+agents/forensics_agent.py ELA, FFT, ViT classifier (+ calibration), EXIF/C2PA, platform fingerprint
+agents/osint_agent.py     fact-checked images, Serper Lens, web/news/GDELT search, pHash/ORB, page date, Wayback
+agents/image_text.py      EasyOCR (ar/en) text and dates visible in the image
+core/text_facts.py        clean_text() filler/clickbait removal; post_facts() for the agents
+core/media_bias.py        AllSides outlet bias by domain or name (core/data/allsides_ratings.csv)
+core/risk.py              fixed weighted risk formula; compute_risk() returns the breakdown
+agents/claim_agent.py     statements vs Fact Check Tools API and news; Wikidata death dates
+agents/decision.py        red team, rule decision (matrix), report writer
+web/                      Flask UI: routes (app.py), background jobs (jobs.py), templates, static motion
+app.py                    Streamlit UI (fallback)
+exporter/                 Arabic RTL report (WeasyPrint PDF, HTML fallback), reverse-search links
+evaluation/               benchmark_runner.py, calibrate_forensics.py, dataset.json, EVIDENCE_RULES.md
 ```
 
 Dependencies point one way: `agents` and `core/graph.py` depend on `core/state.py` and
@@ -32,12 +46,12 @@ START → cache_lookup ──(cache_hit)─────────────�
             ▼
         context_node        situation analysis → case_context, skipped reports
             │ (conditional fan-out: only the agents case_context selected)
-   ┌────────┼─────────┐     one superstep
+   ┌────────┬─────┴───┐     one superstep
    ▼        ▼         ▼
-forensics  osint   geochrono
-   └────────┼─────────┘     one edge per agent → prosecutor runs once, next superstep
+forensics  osint     claim
+   └────────┴────┬────┘     one edge per agent → next node runs once, next superstep
             ▼
-        prosecutor  →  devils_advocate (optional)  →  judge  →  END
+        red_team (optional)  →  decision  →  report  →  END
 ```
 
 ### 2.2 Node transitions
@@ -47,50 +61,127 @@ forensics  osint   geochrono
 | START           | `cache_lookup`                      | normal      | always |
 | `cache_lookup`  | END                                 | conditional | `cache_hit is True` |
 | `cache_lookup`  | `context_node`                      | conditional | `cache_hit is False` |
-| `context_node`  | subset of `forensics_node`, `osint_node`, `geochrono_node` | conditional | `case_context.checks_run` (all three if empty) |
-| each agent      | `prosecutor_node`                   | normal      | one edge per agent; the selected agents finish in the same superstep, so the prosecutor runs once |
-| `prosecutor_node` | `devils_advocate_node`            | normal      | `use_devils_advocate=True` |
-| `prosecutor_node` | `judge_node`                      | normal      | `use_devils_advocate=False` |
-| `devils_advocate_node` | `judge_node`                 | normal      | always (when present) |
-| `judge_node`    | END                                 | normal      | always |
+| `context_node`  | subset of `forensics_node`, `osint_node`, `claim_node` | conditional | `case_context.checks_run` (all three if empty) |
+| each agent      | `red_team_node`                     | normal      | `use_devils_advocate=True`; one edge per agent, the selected agents finish in the same superstep |
+| each agent      | `decision_node`                     | normal      | `use_devils_advocate=False` |
+| `red_team_node` | `decision_node`                     | normal      | always (when present) |
+| `decision_node` | `report_node`                       | normal      | always |
+| `report_node`   | END                                 | normal      | always |
 
 `build_forensic_graph(use_devils_advocate=True, use_cache=True, use_context_analysis=True)`
 builds every variant from the same node functions. `use_context_analysis=False` removes
-`context_node` and fans out to all three agents (the earlier behaviour), so its effect can be
-measured in the ablation study like the devil's advocate. A single join edge over all three
-agents is deliberately not used: with a subset selected it would wait forever.
+`context_node` and fans out to all four agents, so its effect can be measured in the ablation
+study like the red team (the flag keeps its historical name). A single join edge over all agents is deliberately not used:
+with a subset selected it would wait forever.
 
 ### 2.2.1 Situation analysis (`agents/context_agent.py`)
 
 One structured LLM call reads the claim, page metadata and the image, and returns a
 `CaseContext`: `claim_type` (breaking news, missing-person appeal, obituary, wanted notice,
 fundraising appeal, historical, illustrative, satire, advertisement, ...), `image_role`
-(`documentary`, `identification`, `illustrative`, `unclear`), `time_sensitive`, asserted
+(`documentary`, `identification`, `illustrative`, `unclear`), `classification_confidence`
+(0–1), `time_sensitive`, asserted
 date and place, `key_questions_ar`, `expectations_ar` (what is normal for this kind of post),
 `false_positive_harm`, and for each agent whether to run it and how to read its result.
 
-Fixed rules in Python then decide the routing:
+Fixed rules in Python (`apply_routing_rules`) then decide the routing:
 
-- `identification` or `illustrative` image → `time_sensitive=False` and geochrono is skipped
-  (an old portrait's weather says nothing about the claimed day).
-- No asserted date and no asserted place → geochrono is skipped.
-- Forensics and OSINT always run: any image can be AI-generated or reused for another story.
+- A role chosen by the user in the UI (`user_image_role`) overrides the model's role and sets
+  confidence to 1.0.
+- The classification is *uncertain* when the role is `unclear` or confidence is below
+  `MIN_ROUTING_CONFIDENCE` (0.6). An uncertain classification never removes a check.
+- `identification` or `illustrative` image (when certain) → `time_sensitive=False`.
+- Forensics, OSINT and the claim check always run (the geo/weather check was removed on
+  2026-12-14).
+- The analysis also returns `facts_ar`: the post's facts as 1–5 neutral sentences, read by the
+  claim and OSINT agents through `core.text_facts.post_facts`.
 - Missing-person appeals (and other appeal/obituary/crime types) get `false_positive_harm=high`.
-- If the call fails, a default context runs every check and keeps the earlier behaviour.
+- If the call fails, a default context runs every check.
 
-Skipped agents get a report `{"status": "skipped", "reason_ar": ...}`. The court treats it as
+The result records `classification_uncertain` and `user_override`, shown as badges in the UI.
+
+Skipped agents get a report `{"status": "skipped", "reason_ar": ...}`. The decision treats it as
 "not relevant", not as missing evidence, so it does not lower confidence. With the context:
 
 - OSINT sets `is_recycled` only for time-sensitive posts, and labels each pHash-confirmed earlier
   copy `same_story` / `different_story` / `unknown` with one LLM call. The same image used for a
   different person or event is strong evidence; an older copy of the same story is not.
-- The court applies situation rules: answer `key_questions_ar`, do not count `expectations_ar`
-  against the post, and with high harm require strong evidence for a guilty verdict.
+- The decision applies `false_positive_harm`: with high harm a guilty verdict needs a strong
+  item. The report writer answers `key_questions_ar`.
+
+### 2.2.2 Claim check (`agents/claim_agent.py`)
+
+1. One structured call extracts up to three checkable factual statements (`ClaimExtraction`).
+   Opinions and predictions are not checkable; with none, the report is `not_checkable`.
+2. For each statement: the Google Fact Check Tools API (`FACTCHECK_API_KEY`, key in the
+   `X-Goog-Api-Key` header, responses cached 24 h) and DuckDuckGo news and text search
+   (absolute http(s) URLs only).
+3. One structured call per statement judges each retrieved source (`supports`, `refutes`,
+   `unrelated`) and gives a status.
+4. Python rules then correct the model: URLs it did not receive are dropped and logged; a
+   supported/refuted/mixed status without a matching source becomes `unverified`; no
+   sources means `unverified`. The overall status is the worst one (refuted > mixed >
+   supported > unverified). `refuted_by_fact_check` is set when a fact-checker refutes it.
+5. If every search failed, the agent returns a failed report (missing evidence).
+
+### 2.2.3 Reverse image search (`agents/osint_agent.py`)
+
+When `SERPER_API_KEY` is set and the image came from a URL (`source_metadata.downloaded_image_url`),
+`reverse_image_search` POSTs to `https://google.serper.dev/lens` (key in the `X-API-KEY`
+header, 3 credits per search) and keeps up to 20 `organic` matches with an image. These go
+first in the candidate list and are confirmed by pHash like every other candidate. Uploads have
+no public URL, so the search is reported `unavailable`; errors carry only the HTTP status. The
+report's `reverse_search` field records `completed`, `failed` or `unavailable` with an Arabic
+reason. Manual links (Google Lens, Yandex, TinEye, Bing) are built in
+`exporter/pdf_generator.reverse_search_links` and are not evidence.
+
+### 2.2.4 AI-generation estimate and calibration (`agents/forensics_agent.py`)
+
+`ai_probability` is the ViT score; without ViT it is the vision model's estimate; without both
+it is `null` (no estimate, which is not "real"). The earlier fixed blend (0.75·ViT +
+0.25·spectral) was removed because its weights were never fitted. `load_calibration()` reads
+`evaluation/calibration.json` only when its `model` equals `AI_DETECTOR_MODEL`; the report then
+includes the threshold, its false-alarm and detection rates on the calibration set, and
+`above_threshold`. Only a score above the calibrated threshold becomes an evidence item
+(`ai_score_above_threshold`, moderate); without calibration the score is shown but is not evidence.
+
+### 2.2.5 Wider free OSINT (Phase 11)
+
+Every service below is free and needs no bank card or phone number. Keys travel in headers;
+a service that takes its key in the URL (NASA FIRMS) is not used.
+
+| Source | Module | Use | Limits |
+|---|---|---|---|
+| Fact Check Tools `claims:imageSearch` | `osint_agent.factcheck_image_search` | published reviews of the same image (public URLs only); HTTP 404 means no result | `FACTCHECK_API_KEY` |
+| Local fact-check archive | `core/factcheck_archive.py` | pHash lookup (Hamming ≤ 8) of images from fact-check pages; works for uploads | built offline; skips benchmark URLs and images |
+| GDELT DOC 2.0 | `osint_agent.gdelt_search` | news articles ±7 days around the claimed date; their lead images become candidates | 1 request / 5 s |
+| EasyOCR | `agents/image_text.py` | watermarks, channel names, visible dates → extra queries and `visible_date_before_event` | local |
+| ORB (OpenCV) | `core/image_match.py` | confirms cropped or mirrored copies (≥ 25 RANSAC inliers, inlier ratio ≥ 0.3) | local |
+| htmldate | `osint_agent._page_date` | publication date of a confirmed page | local |
+| JPEG quantisation tables | `forensics_agent.platform_fingerprint` | IJG quality estimate, platform resize sizes | local |
+| AllSides ratings | `core/media_bias.py` | bias of the publishing outlet and of cited sources (442 outlets, CC BY-NC 4.0) | local file |
+| Wikidata | `claim_agent.check_entities` | death date (P570) of named humans (P31 = Q5) | none |
+
+The OSINT order is: fact-check image search → archive → Serper Lens (only without a fact-check
+match) → web/news/GDELT/OCR queries → pHash, then ORB, confirmation → page date and Wayback.
+`excluded_sources` (set by the benchmark runner) drops the case's own fact-check from every result.
+
+### 2.2.6 Evidence matrix and decision (`core/evidence.py`, `agents/decision.py`)
+
+`extract_evidence(state)` reads the completed reports and returns items `E1, E2, …` whose
+strength and stance come from `RULES` (the table in `evaluation/EVIDENCE_RULES.md`). The red team
+receives the moderate/strong items behind the leading hypothesis and returns `Challenge`
+objects; `apply_challenges` accepts one only when `grounded_in` names another item whose kind is
+listed in `GROUNDING` for the challenged kind, and then downgrades it one step. `decide()`
+computes the inconsistency score per hypothesis and applies the verdict rules; the decision dict
+also records `verdict_before_red_team` for the within-run comparison. `report_agent` keeps the
+model's report only if its opening names the computed verdict and no other
+(`report_consistent`), otherwise the fixed `template_report` stays.
 
 ### 2.3 Concurrency rules
 
 - The selected Stage 1 nodes write in the same superstep. Each writes only its own key
-  (`forensics_report`, `osint_report`, `geochrono_report`).
+  (`forensics_report`, `osint_report`, `claim_report`).
 - Shared lists (`errors`, `evidence_log`) use `Annotated[list[str], operator.add]`, so
   concurrent appends merge instead of raising `InvalidUpdateError`.
 - Nodes return partial dict updates and never mutate the incoming state.
@@ -116,6 +207,7 @@ Defined in `core/state.py` as `TypedDict` with `total=False` (nodes return parti
 | `image_phash`         | `Optional[str]`              | cache             | 64-bit pHash as 16 hex characters. |
 | `cache_hit`           | `bool`                       | cache             | |
 | `raw_exif`            | `Dict[str, Any]`             | ingestion         | See 3.5. |
+| `user_image_role`     | `Optional[str]`              | UI                | Image role chosen by the user; overrides the analysis. |
 | `case_context`        | `Dict[str, Any]`             | context_node      | Situation analysis, see 2.2.1. |
 
 ### 3.2 Parallel agent outputs
@@ -124,27 +216,28 @@ Defined in `core/state.py` as `TypedDict` with `total=False` (nodes return parti
 |--------------------|------------------|------------------|
 | `forensics_report` | `Dict[str, Any]` | forensics agent  |
 | `osint_report`     | `Dict[str, Any]` | OSINT agent      |
-| `geochrono_report` | `Dict[str, Any]` | GeoChrono agent  |
+| `claim_report`     | `Dict[str, Any]` | claim agent      |
 
 Every report has at least `status` (`"completed"` or `"failed"`), `reason` when failed, a
 `confidence` in 0–1 and `limitations_ar` stating what the evidence cannot show. The full
 per-agent Pydantic models are defined with each agent.
 
-### 3.3 Courtroom outputs
+### 3.3 Decision outputs
 
-| Key                     | Type             | Written by   | Notes |
-|-------------------------|------------------|--------------|-------|
-| `prosecutor_argument`   | `str`            | prosecutor   | |
-| `initial_verdict_guess` | `str`            | prosecutor   | One of the five `Verdict` values. |
-| `defender_argument`     | `str`            | defender     | Empty string in the ablation variant. |
-| `final_verdict`         | `Dict[str, Any]` | judge        | Shape `FinalVerdict`, see 3.4. |
+| Key                    | Type                   | Written by | Notes |
+|------------------------|------------------------|------------|-------|
+| `evidence_items`       | `List[Dict[str, Any]]` | decision   | The matrix rows, after downgrades. |
+| `red_team_challenges`  | `List[Dict[str, Any]]` | red team, then decision | Each with `accepted` after grounding. Empty in the ablation variant. |
+| `decision`             | `Dict[str, Any]`       | decision   | Verdict, risk, confidence, inconsistency scores, `reason_ar`, `verdict_before_red_team`, `questions` (the three answers: text, image_synthetic, image_fits_post). |
+| `final_verdict`        | `Dict[str, Any]`       | decision, report | Shape `FinalVerdict`, see 3.4; the report node only replaces the report text. |
+| `excluded_sources`     | `List[str]`            | benchmark runner | URLs OSINT must ignore (the case's own fact-check). |
 
 ### 3.4 `final_verdict`
 
 | Field                    | Type    | Constraint |
 |--------------------------|---------|------------|
 | `category`               | `str`   | Exactly one `Verdict` value. |
-| `risk_score`             | `int`   | 0–100. |
+| `risk_score`             | `int`   | 0–100, from `core/risk.py` (weighted axes; breakdown in `decision.risk_breakdown`). |
 | `confidence`             | `float` | 0.0–1.0. |
 | `detailed_arabic_report` | `str`   | Modern Standard Arabic, non-empty. |
 
@@ -197,6 +290,15 @@ they are attacker-controlled and go to the security guard.
 Metadata from later steps only fills fields earlier steps left empty. Up to six unique image
 candidates are downloaded (25 MB cap each) and the one with the most pixels is kept.
 
+**Login walls.** Social networks answer anonymous requests with a login page that has valid
+OpenGraph tags (title "Log into Facebook", a promotional photo). `detect_login_wall` flags a
+result when the final URL after redirects (`final_url`) or `og:url` has a login path
+(`/login`, `login.php`, `/checkpoint`, `/accounts/login`, `/i/flow/login`, `/authwall`,
+`/signin`, ...) or the title/description matches an English or Arabic login phrase. A flagged
+result is discarded and the next scraper runs. If every scraper fails and at least one hit a
+login wall, `LoginWallError` is raised and the UI asks the user to upload the image and paste
+the text.
+
 ### 4.2 Sanitization steps
 
 1. `Image.open(...).verify()` validates structure; failure, unsupported format or a
@@ -219,7 +321,8 @@ candidates are downloaded (25 MB cap each) and the one with the most pixels is k
 - Document: `claim_text`.
 - Metadata: scalars (`case_id`, `input_type`, `language`, `image_phash`, `cache_hit`,
   `is_demo_fixture`, `verdict_category`, `created_at`) and JSON strings for complex fields
-  (`raw_exif_json`, `forensics_report_json`, `osint_report_json`, `geochrono_report_json`,
+  (`raw_exif_json`, `case_context_json`, `forensics_report_json`, `osint_report_json`,
+  `claim_report_json`,
   `final_verdict_json`, `source_metadata_json`, `evidence_log_json`, plus the text fields).
   Chroma metadata cannot hold `None`, so a missing pHash is stored as `""`.
 
@@ -270,7 +373,9 @@ replaced by stored real pipeline runs after Phase 5.
 ## 6. LLM routing (`config.py`)
 
 ```
-invoke_with_fallback(prompt, image_path=None)
+invoke_with_fallback(prompt, image_path=None, tier="default")
+   │
+   ├─ tier="court"       ─► Gemini gemini-3.5-flash (COURT_MODEL) ─► then the text chain below
    │
    ├─ image_path is None ─► Gemini gemini-3.5-flash-lite ─► OpenRouter free text models
    │                         ─► Ollama qwen2.5:14b ─► Ollama llama3.1:8b
@@ -280,8 +385,6 @@ invoke_with_fallback(prompt, image_path=None)
 ```
 
 Each arrow is taken on any exception (API error, quota, rate limit, timeout, empty answer).
-Groq was removed on 2026-12-06 at the owner's request: Groq returns HTTP 403 for every key
-from the owner's network.
 
 - A cloud step is skipped when its key is missing or `FORCE_LOCAL_MODE=true`.
 - OpenRouter is reached through `langchain-openai` (`ChatOpenAI` with the OpenRouter base URL).
@@ -291,10 +394,11 @@ from the owner's network.
 - Empty responses count as failures. `<think>…</think>` blocks from reasoning models are removed.
 - If every backend fails, `LLMUnavailableError` is raised; the calling agent catches it and
   returns `status="failed"`.
-- `get_reasoning_llm()` and `get_vision_llm()` return the first available model with every later
-  backend attached through `.with_fallbacks(...)`.
 - Structured (Pydantic) output with one validation retry sits on top of the router in
-  `agents/__init__.py` (`invoke_structured`).
+  `agents/__init__.py` (`invoke_structured(..., tier=...)`). The red team and the report writer
+  pass `tier="court"` (name kept for `.env` compatibility); every other call uses the default tier.
+- Temperature is 0 by default for all backends (Gemini 3.x accepts it; checked 2026-12-12).
+  `GEMINI_TEMPERATURE` overrides it for Gemini only.
 
 ## 7. Configuration (`.env`)
 
@@ -307,13 +411,17 @@ from the owner's network.
 | `OLLAMA_BASE_URL`          | `http://localhost:11434`  |
 | `FORCE_LOCAL_MODE`         | `false`                   |
 | `REASONING_MODEL`          | `gemini-3.5-flash-lite`   |
+| `COURT_MODEL`              | `gemini-3.5-flash`        |
 | `VISION_MODEL`             | `gemini-3.5-flash-lite`   |
 | `LOCAL_REASONING_MODEL`    | `qwen2.5:14b`             |
 | `LOCAL_REASONING_BACKUP_MODEL` | `llama3.1:8b`         |
 | `LOCAL_VISION_MODEL`       | `llama3.2-vision`         |
-| `LLM_TEMPERATURE`          | `0.1`                     |
-| `GEMINI_TEMPERATURE`       | unset (not sent)          |
+| `LLM_TEMPERATURE`          | `0.0`                     |
+| `GEMINI_TEMPERATURE`       | unset (uses `LLM_TEMPERATURE`) |
 | `LLM_TIMEOUT_SECONDS`      | `90`                      |
 | `CACHE_MATCH_MODE`         | `and`                     |
 | `CACHE_PHASH_MAX_DISTANCE` | `4`                       |
 | `CACHE_COSINE_MIN`         | `0.90`                    |
+| `FACTCHECK_API_KEY`        | empty → falls back to `GEMINI_API_KEY` (needs the Fact Check Tools API enabled) |
+| `SERPER_API_KEY`           | empty → automatic reverse search skipped |
+| `AI_DETECTOR_MODEL`        | `dima806/ai_vs_real_image_detection` |

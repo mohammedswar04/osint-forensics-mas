@@ -1,0 +1,196 @@
+{
+  "description": "Labelled benchmark cases. Every case needs a ground-truth label from a published fact-check and the link to it in 'source'. See evaluation/README.md.",
+  "schema": {
+    "case_id": "unique short id, e.g. ooc-01",
+    "label": "one of: Authentic, Out-of-Context, Digitally Manipulated, AI-Generated, Inconclusive",
+    "claim": "the claim as described by the fact-check (Misbar's summary of what was circulated)",
+    "image": "path relative to evaluation/, e.g. images/ooc-01.jpg (preferred)",
+    "url": "post URL, used only when no image file is given",
+    "source": "URL of the fact-check or original publication that establishes the label",
+    "notes": "optional: why this label, original date and place of the image",
+    "image_source_url": "where the circulated image was published by the fact-checker"
+  },
+  "cases": [
+    {
+      "case_id": "ai-01",
+      "label": "AI-Generated",
+      "claim": "تتداول صفحات وحسابات على مواقع التواصل الاجتماعي، حديثًا، صورة يظهر فيها ولي العهد السعودي محمد بن سلمان في حفل راقص.",
+      "image": "images/ai-01.jpg",
+      "source": "https://www.misbar.com/factcheck/2024/03/31/%D8%A7%D9%84%D8%B5%D9%88%D8%B1%D8%A9-%D9%85%D9%88%D9%84%D8%AF%D8%A9-%D8%A8%D8%A7%D9%84%D8%B0%D9%83%D8%A7%D8%A1-%D8%A7%D9%84%D8%A7%D8%B5%D8%B7%D9%86%D8%A7%D8%B9%D9%8A-%D9%88%D9%84%D9%8A%D8%B3%D8%AA-%D9%84%D8%B8%D9%87%D9%88%D8%B1-%D9%85%D8%AD%D9%85%D8%AF-%D8%A8%D9%86-%D8%B3%D9%84%D9%85%D8%A7%D9%86-%D9%81%D9%8A-%D8%AD%D9%81%D9%84-%D8%B1%D8%A7%D9%82%D8%B5",
+      "image_source_url": "https://assets.misbar.com/form/46eb927a7102ff65ebbf7946554b81a9e82c9d43.jpg",
+      "notes": "Misbar rating: زائف. تحقّق \"مسبار\"من الادعاء المتداول وتبيّن أنّه زائف، إذ إنّ الصورة مولدة بالذكاء الاصطناعي وليست لظهور محمد بن سلمان في حفل راقص."
+    },
+    {
+      "case_id": "ai-02",
+      "label": "AI-Generated",
+      "claim": "تتداول صفحات وحسابات على موقعي التواصل الاجتماعي فيسبوك وتويتر، حديثًا، صورة ادعى ناشروها أنها لشجرة برتقال في اليمن تحمل أغصانها آلاف الثمرات.",
+      "image": "images/ai-02.jpg",
+      "source": "https://www.misbar.com/factcheck/2023/06/06/%D8%A7%D9%84%D8%B5%D9%88%D8%B1%D8%A9-%D9%85%D9%88%D9%84%D8%AF%D8%A9-%D8%A8%D8%A7%D9%84%D8%B0%D9%83%D8%A7%D8%A1-%D8%A7%D9%84%D8%A7%D8%B5%D8%B7%D9%86%D8%A7%D8%B9%D9%8A-%D9%88%D9%84%D9%8A%D8%B3%D8%AA-%D9%84%D8%B4%D8%AC%D8%B1%D8%A9-%D8%A8%D8%B1%D8%AA%D9%82%D8%A7%D9%84-%D9%81%D9%8A-%D8%A7%D9%84%D9%8A%D9%85%D9%86",
+      "image_source_url": "https://assets.misbar.com/form/50d4159bdda59dbcb6aaf4d18f76dd5c78a2f4fd.jpg",
+      "notes": "Misbar rating: زائف. تحقّق \"مسبار\"من الادّعاء المتداول ووجد أنه زائف، إذ إنّ الصورة ليست حقيقية بل مولدة بالذكاء الاصطناعي."
+    },
+    {
+      "case_id": "ai-03",
+      "label": "AI-Generated",
+      "claim": "تداولت حسابات على مواقع التواصل الاجتماعي صورة، ادّعت أنها من داخل أحد مصانع الصواريخ المصرية، وتُظهر صواريخ ضخمة تحمل العلم المصري وعددًا من الأشخاص بزيٍّ عسكريّ داخل منشأة صناعية.",
+      "image": "images/ai-03.jpg",
+      "source": "https://www.misbar.com/factcheck/2026/02/18/%D8%A7%D9%84%D8%B5%D9%88%D8%B1%D8%A9-%D9%85%D9%88%D9%84%D8%AF%D8%A9-%D8%A8%D8%A7%D9%84%D8%B0%D9%83%D8%A7%D8%A1-%D8%A7%D9%84%D8%A7%D8%B5%D8%B7%D9%86%D8%A7%D8%B9%D9%8A-%D9%88%D9%84%D9%8A%D8%B3%D8%AA-%D9%84%D9%85%D8%B5%D9%86%D8%B9-%D8%B5%D9%88%D8%A7%D8%B1%D9%8A%D8%AE-%D9%85%D8%B5%D8%B1%D9%8A",
+      "image_source_url": "https://assets.misbar.com/inline-images/5f190816b3_msn%601.png",
+      "notes": "Misbar rating: زائف. تحقّق فريق \"مسبار\"في التلفزيون العربي من الصورة المتداولة، وتبيّن أنها مولّدة بالذكاء الاصطناعي، ولا توثّق مشاهد حقيقية من أحد مصانع الصواريخ المصرية."
+    },
+    {
+      "case_id": "ai-04",
+      "label": "AI-Generated",
+      "claim": "شاركت حسابات على موقعي فيسبوك وإكس، صورة ادعى ناشروها أنها تُظهر خروج الغواصة الشبحية المصرية للعلن وأثارت الرعب والاستنفار في حوض المتوسط.",
+      "image": "images/ai-04.jpg",
+      "source": "https://www.misbar.com/factcheck/2026/06/03/%D8%A7%D9%84%D8%B5%D9%88%D8%B1%D8%A9-%D9%85%D9%88%D9%84%D8%AF%D8%A9-%D8%A8%D8%A7%D9%84%D8%B0%D9%83%D8%A7%D8%A1-%D8%A7%D9%84%D8%A7%D8%B5%D8%B7%D9%86%D8%A7%D8%B9%D9%8A-%D9%88%D9%84%D9%8A%D8%B3%D8%AA-%D9%84%D8%BA%D9%88%D8%A7%D8%B5%D8%A9-%D8%B4%D8%A8%D8%AD%D9%8A%D8%A9-%D9%85%D8%B5%D8%B1%D9%8A%D8%A9-%D9%83%D9%8F%D8%B4%D9%81-%D8%B9%D9%86%D9%87%D8%A7-%D8%AD%D8%AF%D9%8A%D8%AB%D9%8B%D8%A7",
+      "image_source_url": "https://assets.misbar.com/inline-images/7037aad778_image.png",
+      "notes": "Misbar rating: مضلل. تحقق فريق \"مسبار\"في التلفزيون العربي من الادعاء المتداول وتبين أنه زائف، إذ إن الصورة مولدة بالذكاء الاصطناعي ولا تظهر توثيقًا حقيقيًا لغواصة مصرية تم الكشف عنها مؤخرًا."
+    },
+    {
+      "case_id": "ai-05",
+      "label": "AI-Generated",
+      "claim": "نشرت حسابات وصفحات على مواقع التواصل الاجتماعي، صورة، ادعت أنها تُظهر طيارًا أميركيًا في قبضة الحرس الثوري الإيراني، أُسر عقب سقوط طائرته خلال الحرب الأخيرة.",
+      "image": "images/ai-05.jpg",
+      "source": "https://www.misbar.com/factcheck/2026/04/19/%D8%A7%D9%84%D8%B5%D9%88%D8%B1%D8%A9-%D9%85%D9%88%D9%84%D8%AF%D8%A9-%D8%A8%D8%A7%D9%84%D8%B0%D9%83%D8%A7%D8%A1-%D8%A7%D9%84%D8%A7%D8%B5%D8%B7%D9%86%D8%A7%D8%B9%D9%8A-%D9%88%D9%84%D9%8A%D8%B3%D8%AA-%D9%84%D8%A3%D8%B3%D8%B1-%D8%B7%D9%8A%D8%A7%D8%B1-%D8%A3%D9%85%D9%8A%D8%B1%D9%83%D9%8A-%D9%81%D9%8A-%D8%A5%D9%8A%D8%B1%D8%A7%D9%86",
+      "image_source_url": "https://assets.misbar.com/cke5-word-import-images/image_29ea201174.png",
+      "notes": "Misbar rating: زائف. تحقق فريق \"مسبار\"في التلفزيون العربي من الادعاء ووجد أنه زائف، إذ إن الصورة المتداولة مولدة بواسطة تقنيات الذكاء الاصطناعي، وليست لأسر الحرس الثوري الإيراني طيّارًا أميركيًّا، بعد سقوط طائرته في الأراضي الإيرانية."
+    },
+    {
+      "case_id": "ooc-01",
+      "label": "Out-of-Context",
+      "claim": "تتداول حسابات وصفحات على منصات التواصل الاجتماعي، حديثًا، صورًا ادعت أنها لمظاهرات حديثة في العاصمة المغربية الرباط تطالب بإسقاط النظام.",
+      "image": "images/ooc-01.jpg",
+      "source": "https://www.misbar.com/factcheck/2021/07/29/%D8%A7%D9%84%D8%B5%D9%88%D8%B1%D8%A9-%D9%82%D8%AF%D9%8A%D9%85%D8%A9-%D9%88%D9%84%D9%8A%D8%B3%D8%AA-%D9%85%D9%86-%D9%85%D8%B8%D8%A7%D9%87%D8%B1%D8%A7%D8%AA-%D8%AD%D8%AF%D9%8A%D8%AB%D8%A9-%D8%B6%D8%AF-%D8%A7%D9%84%D9%86%D8%B8%D8%A7%D9%85-%D9%81%D9%8A-%D8%A7%D9%84%D9%85%D8%BA%D8%B1%D8%A8",
+      "image_source_url": "https://assets.misbar.com/form/ad2d096052193dbdea02516e7a2f47eff305d483.jpg",
+      "notes": "Misbar rating: مضلل. تحقق \"مسبار\"من الصور المتداولة وتبين أن الادعاء مضلل، إذ إنها قديمة، ونُشرت الصورة الأولى في 24 فبراير/ شباط 2020 من احتجاجات على الفوارق الاجتماعية وللمطالبة بإطلاق سراح المعتقلين السياسيين وتأسيس \"ديمقراطية حقيقية\"."
+    },
+    {
+      "case_id": "ooc-02",
+      "label": "Out-of-Context",
+      "claim": "تداولت حسابات وصفحات على موقع التواصل الاجتماعي فيسبوك، منذ 24 ديسمبر/كانون الأول الجاري، صورةً قالت إنها حديثة من احتفالات عيد الميلاد في فلسطين، تُظهر جنود الاحتلال الإسرائيلي في وضعية تصويب.",
+      "image": "images/ooc-02.jpg",
+      "source": "https://www.misbar.com/factcheck/2021/12/25/%D8%A7%D9%84%D8%B5%D9%88%D8%B1%D8%A9-%D8%AE%D9%84%D8%A7%D9%84-%D8%B9%D9%8A%D8%AF-%D8%A7%D9%84%D9%85%D9%8A%D9%84%D8%A7%D8%AF-%D8%A7%D9%84%D9%85%D8%AC%D9%8A%D8%AF-%D9%81%D9%8A-%D9%81%D9%84%D8%B3%D8%B7%D9%8A%D9%86-%D8%B9%D8%A7%D9%85-2019-%D9%88%D9%84%D9%8A%D8%B3-%D8%AD%D8%AF%D9%8A%D8%AB%D8%A7",
+      "image_source_url": "https://assets.misbar.com/form/558c751f2a2676e2f42396692187d2f9ec41637f.jpg",
+      "notes": "Misbar rating: مضلل. تحقّق “ مسبار” من الصورة المتداولة ووجد أنها مضللة، إذ هي قديمة وتوثق اقتحام جنود الاحتلال الإسرائيلي لمدينة رام الله عام 2019\\. وأوضح صاحبها رامز عواد في صفحته على موقع فيسبوك، أنّه لم يلتقطها في مدينة بيت لحم مؤخرًا، بل في 14 ديسمبر عام 2019."
+    },
+    {
+      "case_id": "ooc-03",
+      "label": "Out-of-Context",
+      "claim": "تداولت حسابات وصفحات على مواقع التواصل الاجتماعي، حديثًا، صورة قال ناشروها إنها التُقطت مؤخرًا للملك محمد السادس، ملك المغرب، أثناء تواجده في المستشفى بعد تعرضه لمضاعفات أزمة صحية حادة ناتجة عن اضطراب في جهاز المناعة.",
+      "image": "images/ooc-03.jpg",
+      "source": "https://www.misbar.com/factcheck/2024/09/13/%D8%A7%D9%84%D8%B5%D9%88%D8%B1%D8%A9-%D9%85%D9%86-%D8%B9%D8%A7%D9%85-2018-%D9%88%D9%84%D9%8A%D8%B3%D8%AA-%D9%84%D9%85%D9%84%D9%83-%D8%A7%D9%84%D9%85%D8%BA%D8%B1%D8%A8-%D8%A8%D8%B9%D8%AF-%D8%AA%D8%B9%D8%B1%D8%B6%D9%87-%D9%84%D8%A3%D8%B2%D9%85%D8%A9-%D8%B5%D8%AD%D9%8A%D8%A9-%D8%AD%D8%AF%D9%8A%D8%AB%D8%A7",
+      "image_source_url": "https://assets.misbar.com/form/d6a771c28aea454f4f62e87264a4e941cc8f0432.jpg",
+      "notes": "Misbar rating: مضلل. تحقّق \"مسبار\"من الادعاء وتبيّن أنه مضلل، إذ إنّ صورة ملك المغرب محمد السادس قديمة ومنشورة عام 2018."
+    },
+    {
+      "case_id": "ooc-04",
+      "label": "Out-of-Context",
+      "claim": "نشرت حسابات وصفحات على موقع التواصل الاجتماعي فيسبوك، صوراً قالت إنها لسمكة نادرة من نوع المنشار، اصطادها صيادون عراقيون من البصرة.",
+      "image": "images/ooc-04.jpg",
+      "source": "https://www.misbar.com/factcheck/2020/05/10/%D8%B5%D9%8A%D8%A7%D8%AF%D9%88-%D8%A7%D9%84%D8%A8%D8%B5%D8%B1%D8%A9-%D9%8A%D8%B5%D8%B7%D8%A7%D8%AF%D9%88%D9%86-%D8%B3%D9%85%D9%83%D8%A9-%D9%86%D8%A7%D8%AF%D8%B1%D8%A9-%D8%AD%D9%82%D9%8A%D9%82%D8%A9-%D8%A7%D9%84%D8%B5%D9%88%D8%B1%D8%A9",
+      "image_source_url": "https://assets.misbar.com/articlebody/origin_4mn9tilcm.jpg",
+      "notes": "Misbar rating: مضلل. الصورة ليست لسمكة اصطيدت في العراق، إنّما لسمكة اصطادها صيادون على شواطئ ولاية ماهاراشترا في الهند في مارس/آذار 2017."
+    },
+    {
+      "case_id": "ooc-05",
+      "label": "Out-of-Context",
+      "claim": "تتداول صفحات وحسابات على موقع التواصل الاجتماعي فيسبوك، حديثًا، صورة لأرض مليئة بالدماء مرفقةً بادعاء مفاده أنّها التقطت من كشمير لمذبحة ارتكبها الجيش الهندي بحق مسلمين في المنطقة.",
+      "image": "images/ooc-05.jpg",
+      "source": "https://www.misbar.com/factcheck/2021/10/10/%D8%A7%D9%84%D8%B5%D9%88%D8%B1%D8%A9-%D9%82%D8%AF%D9%8A%D9%85%D8%A9-%D9%88%D9%84%D9%8A%D8%B3%D8%AA-%D9%85%D9%86-%D8%A5%D9%82%D9%84%D9%8A%D9%85-%D9%83%D8%B4%D9%85%D9%8A%D8%B1-%D8%AD%D8%AF%D9%8A%D8%AB%D8%A7",
+      "image_source_url": "https://assets.misbar.com/form/ec3ac7eccf82456c0052450c49a348fc5fd32e72.jpg",
+      "notes": "Misbar rating: مضلل. تحقّق \"مسبار\"من الصورة المتداولة ووجد أنّها مضلّلة، إذ تبيّن أنّها قديمة وغير مرتبطة بأحداث جرت مؤخرًا في إقليم كشمير. إذ وجد \"مسبار\"الصورة متداولة منذ أغسطس/آب عام 2019، في مواقع عربية وأجنبية، وبعض المواقع قالت إنها التُقطت خلال عيد الأضحى في مصر."
+    },
+    {
+      "case_id": "dm-01",
+      "label": "Digitally Manipulated",
+      "claim": "تتداول صفحات وحسابات على مواقع التواصل الاجتماعي، حديثًا، صورة تدّعي أنها لمنظر يُظهر التقاء الشمس والقمر بنفس الخط، وأنَّ التقاطها استغرق 63 يومًا و16 كاميرا.",
+      "image": "images/dm-01.jpg",
+      "source": "https://www.misbar.com/factcheck/2021/07/05/%D8%A7%D9%84%D8%B5%D9%88%D8%B1%D8%A9-%D9%85%D8%B9%D8%AF%D9%84%D8%A9-%D8%B1%D9%82%D9%85%D9%8A%D8%A7-%D9%88%D9%84%D8%A7-%D8%AA%D8%B8%D9%87%D8%B1-%D8%A7%D9%84%D8%AA%D9%82%D8%A7%D8%A1-%D8%A7%D9%84%D8%B4%D9%85%D8%B3-%D9%88%D8%A7%D9%84%D9%82%D9%85%D8%B1",
+      "image_source_url": "https://assets.misbar.com/form/dea53ea5ee0d438481ca2473c2b664b9b2ac2294.jpg",
+      "notes": "Misbar rating: مضلل. تحقق \"مسبار\"من الادعاء المتداول ووجد أنه مضلل، إذ أوصل تتبع العلامة المائية الظاهرة في الصورة إلى أنها من إعداد المصور والمصمم الألباني بيس هاميتي، وقد نشرها في العديد من مواقع تخزين الصور بتواريخ مختلفة كان أقدمها في موقع فليكر بتاريخ 22 سبتمبر/أيلول 2012."
+    },
+    {
+      "case_id": "dm-02",
+      "label": "Digitally Manipulated",
+      "claim": "تتداول صفحات وحسابات على مواقع التواصل الاجتماعي منذ بداية من ديسمبر/كانون الأول الجاري، صورة ادعت أنها تبين عملية هجرة سرية في منطقة البحر الكاريبي من كوبا إلى الولايات المتحدة.",
+      "image": "images/dm-02.jpg",
+      "source": "https://www.misbar.com/factcheck/2020/12/09/%D8%A7%D9%84%D8%B5%D9%88%D8%B1%D8%A9-%D9%85%D9%81%D8%A8%D8%B1%D9%83%D8%A9-%D9%88%D9%84%D9%8A%D8%B3%D8%AA-%D9%84%D8%B9%D9%85%D9%84%D9%8A%D8%A9-%D9%87%D8%AC%D8%B1%D8%A9-%D9%85%D9%86-%D9%83%D9%88%D8%A8%D8%A7-%D8%A5%D9%84%D9%89-%D8%A7%D9%84%D9%88%D9%84%D8%A7%D9%8A%D8%A7%D8%AA-%D8%A7%D9%84%D9%85%D8%AA%D8%AD%D8%AF%D8%A9",
+      "image_source_url": "https://assets.misbar.com/articlebody/origin_q4jyq3mql.jpg",
+      "notes": "Misbar rating: زائف. تحقق \"مسبار\"من الصورة ووجد أنها زائفة ومفبركة، فبعد فحصها باستخدام مواقع تحليل الصور، تبين أنها معدلة رقمياً باستخدام برنامج الفوتوشوب، إذ أضيفت لها بعض العناصر والمؤثرات لتظهر بالشكل المنتشر."
+    },
+    {
+      "case_id": "dm-03",
+      "label": "Digitally Manipulated",
+      "claim": "تتداول صفحات وحسابات على مواقع التواصل الاجتماعي، حديثًا، صورة لجبل على شكل وجه غاضب، وادعت أنها حقيقية وملتقطة في جزيرة سقطرى اليمنية.",
+      "image": "images/dm-03.jpg",
+      "source": "https://www.misbar.com/factcheck/2023/01/20/%D8%B5%D9%88%D8%B1%D8%A9-%D8%A7%D9%84%D8%AC%D8%A8%D9%84-%D8%B9%D9%84-%D8%B4%D9%83%D9%84-%D9%88%D8%AC%D9%87-%D8%BA%D8%A7%D8%B6%D8%A8-%D9%81%D9%8A-%D8%AC%D8%B2%D9%8A%D8%B1%D8%A9-%D8%B3%D9%82%D8%B7%D8%B1-%D9%85%D8%B9%D8%AF%D9%84%D8%A9-%D8%B1%D9%82%D9%85%D9%8A%D8%A7",
+      "image_source_url": "https://assets.misbar.com/form/9e084eb02fcadaaa6568167e4e37ede02d1bbfbb.jpg",
+      "notes": "Misbar rating: زائف. تحقّق \"مسبار\"من الادّعاء المتداول وتبين أنه زائف، إذ إنّ الصورة ليست حقيقية ومعدلة من خلال إنشاء انعكاس طبق الأصل، لنصف الصورة الأصلية ليصبح الجبل على هيئة وجه غاضب."
+    },
+    {
+      "case_id": "dm-04",
+      "label": "Digitally Manipulated",
+      "claim": "تتداول حسابات وصفحات على مواقع التواصل الاجتماعي، حديثًا، صورة يبدو فيها القمر داخل حلقة شبكة كرة سلة، وادّعت أنّها صورة حقيقية.",
+      "image": "images/dm-04.jpg",
+      "source": "https://www.misbar.com/factcheck/2022/06/12/%D8%B5%D9%88%D8%B1%D8%A9-%D8%A7%D9%84%D9%82%D9%85%D8%B1-%D8%AF%D8%A7%D8%AE%D9%84-%D8%B4%D8%A8%D9%83%D8%A9-%D9%83%D8%B1%D8%A9-%D8%A7%D9%84%D8%B3%D9%84%D8%A9-%D9%85%D8%B9%D8%AF%D9%84%D8%A9-%D8%B1%D9%82%D9%85%D9%8A%D8%A7-%D9%88%D9%84%D9%8A%D8%B3%D8%AA-%D8%AD%D9%82%D9%8A%D9%82%D9%8A%D8%A9",
+      "image_source_url": "https://assets.misbar.com/form/d0c325622106a15924b9891ca61962b82deea647.jpg",
+      "notes": "Misbar rating: زائف. تحقّق \"مسبار\"من الادّعاء وتبين أنّه زائف. إذ إنّ الصورة مُعدّلة رقميًا وليست حقيقية، وتم التلاعب بها من خلال إضافة القمر إلى صورة شبكة كرة السلة الأصلية."
+    },
+    {
+      "case_id": "dm-05",
+      "label": "Digitally Manipulated",
+      "claim": "تتداول صفحات وحسابات على مواقع التواصل الاجتماعيّ، منذ 18 فبراير/شباط الجاري، صورة قالوا إنها لبحيرة صغيرة عكست القمر لحظة التقائهما.",
+      "image": "images/dm-05.jpg",
+      "source": "https://www.misbar.com/factcheck/2021/02/23/%D8%A7%D9%84%D8%B5%D9%88%D8%B1%D8%A9-%D9%85%D8%AF%D9%85%D8%AC%D8%A9-%D9%88%D9%84%D9%8A%D8%B3%D8%AA-%D9%84%D8%A7%D9%86%D8%B9%D9%83%D8%A7%D8%B3-%D8%A7%D9%84%D9%82%D9%85%D8%B1-%D8%B9%D9%84%D9%89-%D8%A8%D8%AD%D9%8A%D8%B1%D8%A9-%D9%84%D8%AD%D8%B8%D8%A9-%D8%A7%D9%84%D8%AA%D9%82%D8%A7%D8%A6%D9%87%D9%85%D8%A7",
+      "image_source_url": "https://assets.misbar.com/articlebody/origin_8j8td5w4u.jpg",
+      "notes": "Misbar rating: زائف. تحقق \"مسبار\"من الصورة المتداولة وتبيّن أنها مركبة، وليست لانعكاس القمر على بحيرة، إذ نشرها حساب على \"انستغرام\"باسم zachcooleyphoto، بتاريخ 21 أكتوبر/تشرين الأول عام 2020، وعلق أنه حاول التقاط صورة تشبه العين المخيفة في أسبوع عيد الهالوين، وأخذ صورًا فردية على مدار ليلتين ومن ثم دمجها لتظهر بهذا الشكل."
+    },
+    {
+      "case_id": "auth-01",
+      "label": "Authentic",
+      "claim": "تتداول صفحات وحسابات على موقع التواصل الاجتماعي فيسبوك، صورة ادّعى متداولوها أنّها التُقطت مصادفةً لحيوان ابن عرس وهو على ظهر طائر نقار الخشب.",
+      "image": "images/auth-01.jpg",
+      "source": "https://www.misbar.com/factcheck/2023/05/07/%D8%B5%D9%88%D8%B1%D8%A9-%D8%A7%D8%A8%D9%86-%D8%B9%D8%B1%D8%B3-%D8%B9%D9%84-%D8%B8%D9%87%D8%B1-%D9%86%D9%82%D8%A7%D8%B1-%D8%A7%D9%84%D8%AE%D8%B4%D8%A8-%D8%AD%D9%82%D9%8A%D9%82%D9%8A%D8%A9",
+      "image_source_url": "https://assets.misbar.com/form/fb3ab960b9ffd6523d5a22fb976cd4827211cbdb.jpg",
+      "notes": "Misbar rating: صحيح. تحقّق “ مسبار” من الادّعاء المتداول ووجد أنه صحيح، إذ تبيّن أنّ الصورة حقيقية، وقد التقطها مصوّر بريطاني هاوٍ يدعى مارتن لي ماي، عام 2015."
+    },
+    {
+      "case_id": "auth-02",
+      "label": "Authentic",
+      "claim": "تتداولت حسابات على موقعي فيسبوك وتويتر، خبراً يتضمن صوراً تُظهر أن المقاهي والمطاعم والمتاجر في مدينة باريس، تستخدم \"دمى الدببة العملاقة\" للحفاظ على التباعد الاجتماعي، والترويج لترك مسافة بين الزبائن.",
+      "image": "images/auth-02.jpg",
+      "source": "https://www.misbar.com/factcheck/2020/06/29/%D9%85%D8%B7%D8%A7%D8%B9%D9%85-%D8%A8%D8%A7%D8%B1%D9%8A%D8%B3-%D8%AA%D8%B3%D8%AA%D8%AE%D8%AF%D9%85-%D8%AF%D9%85%D9%89-%D8%A7%D9%84%D8%AF%D8%A8%D8%A8%D8%A9-%D9%84%D9%84%D8%AD%D9%81%D8%A7%D8%B8-%D8%B9%D9%84%D9%89-%D8%A7%D9%84%D8%AA%D8%A8%D8%A7%D8%B9%D8%AF-%D8%B5%D8%AD%D9%8A%D8%AD",
+      "image_source_url": "https://assets.misbar.com/articlebody/origin_2jt3uyzci.jpg",
+      "notes": "Misbar rating: صحيح. تحقّق \"مسبار\"من الصور والخبر المتداول ووجد أنه صحيح، إذ بالفعل لجأ بعض أصحاب المحلات إلى استخدام دمى الدببة، للحثّ على الحفاظ على التباعد الاجتماعي. كما أن هناك من وضع \"الدببة\"على أبواب المتاجر كنوع من الترفيه عن الزبائن والمارة فقط، كما صرّح صاحب متجر يُدعى فيليب."
+    },
+    {
+      "case_id": "auth-03",
+      "label": "Authentic",
+      "claim": "تتداول صفحات وحسابات على مواقع التواصل الاجتماعي، حديثاً، صورةً تظهر جمهوراً كبيراً مجتمعاً في ملعب رياضي، مرفقةً بادعاء يفيد بأنها تعود لمسابقة لحفظ القرآن وتلاوته في دولة تنزانيا.",
+      "image": "images/auth-03.jpg",
+      "source": "https://www.misbar.com/factcheck/2020/11/25/%D8%B5%D9%88%D8%B1%D8%A9-%D8%AD%D9%82%D9%8A%D9%82%D9%8A%D8%A9-%D9%85%D9%86-%D9%85%D8%B3%D8%A7%D8%A8%D9%82%D8%A9-%D9%84%D8%AD%D9%81%D8%B8-%D9%88%D8%AA%D9%84%D8%A7%D9%88%D8%A9-%D8%A7%D9%84%D9%82%D8%B1%D8%A2%D9%86-%D9%81%D9%8A-%D8%AA%D9%86%D8%B2%D8%A7%D9%86%D9%8A%D8%A7",
+      "image_source_url": "https://assets.misbar.com/articlebody/origin_nur22at43.jpg",
+      "notes": "Misbar rating: صحيح. تحقق \"مسبار\"من الصورة والادعاء المتداولين ووجد أنهما صحيحان، فبالبجث عثر\"مسبار\" على  هذه الصورة منشورة في صحيفة إندونيسية منذ عام 2016 ضمن مجموعة صور أخرى تحت عنوان \"ليست مباراة كرة قدم بل مسابقة لحفظ القرآن في تنزانيا\"، وكما وجدت أيضاً في صحيفة عربية."
+    },
+    {
+      "case_id": "auth-04",
+      "label": "Authentic",
+      "claim": "نشرت بعض الحسابات على موقع فيسبوك، حديثًا، صورةً قالت إنها لإعصار صغير على سطح المريخ، لكن بعض المعلقين شككوا في صحة الصورة وأن تكون لإعصار على سطح المريخ.",
+      "image": "images/auth-04.jpg",
+      "source": "https://www.misbar.com/factcheck/2022/01/15/%D8%B5%D9%88%D8%B1%D8%A9-%D8%A7%D9%84%D8%A5%D8%B9%D8%B5%D8%A7%D8%B1-%D8%B9%D9%84-%D8%B3%D8%B7%D8%AD-%D8%A7%D9%84%D9%85%D8%B1%D9%8A%D8%AE-%D8%B5%D8%AD%D9%8A%D8%AD%D8%A9",
+      "image_source_url": "https://assets.misbar.com/form/945dbdbf7ea10ac67754dee36d53e76389254518.jpg",
+      "notes": "Misbar rating: صحيح. تحقق \"مسبار\"من الادعاء ووجد أنه صحيح، إذ تبين أن الصورة تعود بالفعل لإعصار على سطح المريخ، التقطتها المركبة سبيريت بتاريخ 21 أغسطس/آب 2005، في منطقة قمّة \"زوج هيل\"في فوهة غوسيف، وهي حفرة يبلغ قطرها حوالي 166 كيلو متر."
+    },
+    {
+      "case_id": "auth-05",
+      "label": "Authentic",
+      "claim": "يتداول مستخدمون على مواقع التواصل الاجتماعي، حديثًا ومنذ سنوات، صورة قالوا إنّها للحظة إطلاق وكالة الفضاء الأميركية (ناسا) لصاروخ عام 2013. وادعوا أن ضفدعًا يظهر في الصورة خلال عملية الإطلاق.",
+      "image": "images/auth-05.jpg",
+      "source": "https://www.misbar.com/editorial/2023/01/16/%D9%85%D8%A7-%D8%AD%D9%82%D9%8A%D9%82%D8%A9-%D8%A7%D9%84%D8%B6%D9%81%D8%AF%D8%B9-%D8%A7%D9%84%D8%B0%D9%8A-%D8%B8%D9%87%D8%B1-%D9%81%D9%8A-%D8%B6%D9%88%D8%B1%D8%A9-%D8%A5%D8%B7%D9%84%D8%A7%D9%82-%D8%B5%D8%A7%D8%B1%D9%88%D8%AE-%D9%86%D8%A7%D8%B3%D8%A7",
+      "image_source_url": "https://assets.misbar.com/form/07d145c811697517a0fdd14e934567742b3b60c9.jpg",
+      "notes": "Misbar rating: صحيح (مقال تحقق). وكالة ناسا نشرت الصورة على حسابها الموثق في انستغرام بتاريخ 12 سبتمبر/أيلول 2013 وأكدت أنها حقيقية."
+    }
+  ],
+  "collection": "20 cases (5 per class) from published Misbar fact-checks, collected 2026-12-12. The label maps Misbar's finding to the five verdicts; Misbar's own rating is kept in notes. Images are the circulated copies shown in each fact-check, saved unmodified."
+}

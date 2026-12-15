@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}الصفحة غير موجودة{% endblock %}
+{% block content %}
+<section class="page-head">
+  <h1 class="giant split">{{ "هذه الصفحة غير موجودة" | words }}</h1>
+  <p class="lede">قد يكون التحقيق انتهى قبل إعادة تشغيل الخادم، فالتحقيقات الجارية تُحفظ في الذاكرة فقط. أعد التحليل، وستأتي النتيجة من الذاكرة المؤقتة فوراً إن كانت محفوظة.</p>
+  <a class="btn primary" href="{{ url_for('investigate') }}" data-tone-next="signal">تحقّق من خبر</a>
+</section>
+{% endblock %}

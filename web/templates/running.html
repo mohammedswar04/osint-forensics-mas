@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}جارٍ التحقق…{% endblock %}
+{% block content %}
+<section class="live" data-job="{{ job.id }}" data-status-url="{{ url_for('job_status', job_id=job.id) }}">
+  <h1 class="giant split">{{ "الوكلاء يعملون الآن" | words }}</h1>
+  <p class="lede" aria-live="polite"><span class="live-clock">00:00</span> انقضت. يمكنك إبقاء الصفحة مفتوحة؛ ستنتقل إلى الحكم وحدها عند الانتهاء.</p>
+
+  <ol class="rail" aria-label="مراحل التحقيق">
+    {% for node in job.nodes %}
+    <li class="node" data-node="{{ node.id }}" data-status="{{ node.status }}">
+      <span class="dot" aria-hidden="true"></span>
+      <span class="node-label">{{ node.label }}</span>
+      <span class="node-state"></span>
+    </li>
+    {% endfor %}
+  </ol>
+
+  <ul class="feed" aria-live="polite" aria-label="آخر ما أنجزه الوكلاء"></ul>
+  <div class="alert" role="alert" hidden></div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/running.js') }}"></script>{% endblock %}
