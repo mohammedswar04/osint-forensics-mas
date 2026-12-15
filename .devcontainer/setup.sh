@@ -13,6 +13,13 @@ sudo rm -rf /var/lib/apt/lists/*
 echo "==> Python packages (CPU-only PyTorch)"
 python -m pip install --upgrade pip
 python -m pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+# EasyOCR pulls torchvision, and no CPU torchvision is built for torch 2.15 yet (2026-12-15):
+# a mismatched one breaks every transformers import (torchvision::nms does not exist). Without
+# torchvision OCR reports itself unavailable and the rest of the pipeline runs.
+if ! python -c "from transformers import PreTrainedModel" 2>/dev/null; then
+    echo "==> torchvision does not match torch; removing it (OCR will be unavailable)"
+    python -m pip uninstall -y torchvision
+fi
 
 echo "==> Chromium for Playwright"
 # Run as the normal user: packages live in the user's site-packages, which root's Python

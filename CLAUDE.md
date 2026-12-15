@@ -122,7 +122,10 @@ gh codespace ssh   -c osint-app-7vqpqxgx976jhwqwx -- tail -50 /tmp/app.log
 ```
 
 To deploy a code change to the codespace: push to `main`, then in the codespace
-`git pull --ff-only && setsid bash .devcontainer/start.sh`. `start.sh` runs the Flask UI on
+`git pull --ff-only && setsid bash .devcontainer/start.sh`. When requirements change, install
+them with the CPU index as `setup.sh` does (`--extra-index-url https://download.pytorch.org/whl/cpu`).
+On the codespace torchvision is removed (no CPU build matches torch 2.15; a mismatched one
+breaks transformers), so OCR is unavailable there. `start.sh` runs the Flask UI on
 port 8501 (log `/tmp/app.log`); `APP_UI=streamlit` runs the Streamlit UI instead. Behind the
 Codespaces proxy every visitor connects from 127.0.0.1, so admin access refuses requests with
 proxy headers unless `ADMIN_CODE` is set and entered.
