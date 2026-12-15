@@ -287,40 +287,101 @@ def _item_line(item: EvidenceItem) -> str:
     return f"[{item.item_id}] kind={item.kind} strength={item.strength} source={item.source}: {item.statement_ar}"
 
 
+# Fixed alternative explanations for grounded pairs (item kind, grounding kind). Used when the
+# model gives no grounded challenge, so a grounded downgrade never depends on the model's answer.
+RULE_ALTERNATIVES_AR: Dict[Tuple[str, str], str] = {
+    ("ela_outliers", "platform_recompression"): (
+        "إعادة ضغط الصورة على المنصات تُحدث تفاوتاً في مستوى الخطأ بين مناطقها يشبه آثار التعديل، "
+        "فلا تكفي مناطق تحليل مستوى الخطأ الشاذة وحدها دليلاً على التلاعب."
+    ),
+    ("ela_outliers", "text_in_image"): (
+        "النصوص والحواف الحادة في الصورة تُظهر مستوى خطأ مرتفعاً بطبيعتها، فقد تفسّر المناطق الشاذة."
+    ),
+    ("ai_score_above_threshold", "platform_recompression"): (
+        "إعادة الضغط تغيّر الأنماط الدقيقة التي يعتمد عليها مصنّف التوليد، فترتفع درجته في صور حقيقية."
+    ),
+    ("earlier_copy_predates_event", "partial_match"): (
+        "التطابق جزئي (قص)، فقد تكون النسخة الأقدم صورة أخرى من المشهد نفسه لا الصورة ذاتها."
+    ),
+    ("earlier_copy_different_story", "partial_match"): (
+        "التطابق جزئي (قص)، فقد تكون النسخة الأقدم صورة أخرى من المشهد نفسه لا الصورة ذاتها."
+    ),
+}
+
+
+def rule_grounded_challenges(items: List[EvidenceItem], llm_challenges: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Add a grounded challenge for every moderate/strong item whose allowed grounding item exists.
+
+    The grounding pairs in ``GROUNDING`` are fixed rules, so the downgrade they allow is applied
+    whether or not the model named the grounding item, and to every such item, not only those
+    behind the leading hypothesis (amendment 8). A model challenge that is already grounded is
+    kept; one that is not gets the grounding id and keeps the model's wording.
+    """
+    by_item = {str(c.get("item_id")): dict(c) for c in llm_challenges}
+    ids = {i.item_id: i for i in items}
+    for item in items:
+        if item.strength == "weak":
+            continue
+        grounding = next((g for g in items if g is not item and g.kind in GROUNDING.get(item.kind, ())), None)
+        if grounding is None:
+            continue
+        existing = by_item.get(item.item_id)
+        cited = ids.get(str((existing or {}).get("grounded_in") or ""))
+        if existing and cited is not None and cited.kind in GROUNDING.get(item.kind, ()):
+            continue
+        by_item[item.item_id] = {
+            "item_id": item.item_id,
+            "alternative_ar": (existing or {}).get("alternative_ar") or RULE_ALTERNATIVES_AR.get((item.kind, grounding.kind), ""),
+            "grounded_in": grounding.item_id,
+            "kind": item.kind,
+            "rule_grounded": True,
+        }
+    return list(by_item.values())
+
+
 def red_team_agent(state: InvestigationState) -> Dict[str, Any]:
-    """Challenge each item behind the leading verdict; record the alternatives."""
+    """Challenge each item behind the leading verdict; record the alternatives.
+
+    The model proposes alternatives for the items behind the leading verdict; grounded pairs are
+    then applied by rule to every moderate or strong item (``rule_grounded_challenges``).
+    """
     items = extract_evidence(state)
     targets = red_team_targets(items)
-    if not targets:
-        return {"red_team_challenges": [], "evidence_log": ["red team: nothing to challenge"]}
-    others = [i for i in items if i not in targets]
-    prompt = (
-        "ROLE: Red team in an image-verification investigation. Your job is to prevent false conclusions.\n"
-        f"{UNTRUSTED_NOTICE}\n\n"
-        "For EACH challenged item below, give the most plausible alternative explanation (alternative_ar, "
-        "formal Arabic). Typical ones: messaging-platform recompression explains ELA noise; text or sharp edges "
-        "explain ELA outliers; a crop of a different photo explains a partial match; a search-engine date is "
-        "not a publication date. If ANOTHER listed item directly supports your alternative, put its id in "
-        "grounded_in; otherwise null. Do not invent findings and do not cite items that do not support you.\n\n"
-        + wrap_untrusted("challenged_items", "\n".join(_item_line(i) for i in targets), 4000)
-        + "\n\n"
-        + wrap_untrusted("other_items", "\n".join(_item_line(i) for i in others) or "(none)", 4000)
-    )
-    try:
-        output = invoke_structured(prompt, RedTeamOutput, tier="court")
-    except Exception as exc:
-        logger.warning("Red team failed: %s", exc)
-        return {"red_team_challenges": [], "errors": [f"red_team: {type(exc).__name__}: {exc}"]}
-    target_ids = {i.item_id for i in targets}
-    challenges = [
-        {**c.model_dump(), "kind": next(i.kind for i in targets if i.item_id == c.item_id)}
-        for c in output.challenges
-        if c.item_id in target_ids
-    ]
-    return {
+    errors: List[str] = []
+    challenges: List[Dict[str, Any]] = []
+    if targets:
+        others = [i for i in items if i not in targets]
+        prompt = (
+            "ROLE: Red team in an image-verification investigation. Your job is to prevent false conclusions.\n"
+            f"{UNTRUSTED_NOTICE}\n\n"
+            "For EACH challenged item below, give the most plausible alternative explanation (alternative_ar, "
+            "formal Arabic). Typical ones: messaging-platform recompression explains ELA noise; text or sharp edges "
+            "explain ELA outliers; a crop of a different photo explains a partial match; a search-engine date is "
+            "not a publication date. If ANOTHER listed item directly supports your alternative, put its id in "
+            "grounded_in; otherwise null. Do not invent findings and do not cite items that do not support you.\n\n"
+            + wrap_untrusted("challenged_items", "\n".join(_item_line(i) for i in targets), 4000)
+            + "\n\n"
+            + wrap_untrusted("other_items", "\n".join(_item_line(i) for i in others) or "(none)", 4000)
+        )
+        try:
+            output = invoke_structured(prompt, RedTeamOutput, tier="court")
+            target_ids = {i.item_id for i in targets}
+            challenges = [
+                {**c.model_dump(), "kind": next(i.kind for i in targets if i.item_id == c.item_id)}
+                for c in output.challenges
+                if c.item_id in target_ids
+            ]
+        except Exception as exc:
+            logger.warning("Red team failed: %s", exc)
+            errors.append(f"red_team: {type(exc).__name__}: {exc}")
+    challenges = rule_grounded_challenges(items, challenges)
+    update: Dict[str, Any] = {
         "red_team_challenges": challenges,
-        "evidence_log": [f"red team: {len(challenges)} challenge(s) on {len(targets)} item(s)"],
+        "evidence_log": [f"red team: {len(challenges)} challenge(s) on {len(targets)} target item(s)"],
     }
+    if errors:
+        update["errors"] = errors
+    return update
 
 
 def apply_challenges(items: List[EvidenceItem], challenges: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

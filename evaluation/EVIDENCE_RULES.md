@@ -211,3 +211,12 @@ Every change is listed with its date and whether any benchmark result had been s
      declares its date only there), and image OSINT applies the rule of (c): with the date
      missing, "now" had become the day of the analysis and the BBC photo's own first appearance
      on the publication day was judged "older than the event" (a false Out-of-Context).
+  8. **Grounded red-team downgrades are applied by rule (2026-12-15, benchmark results not seen).**
+     A live BBC run showed the same ELA item (77 %, with platform recompression in the matrix)
+     downgraded in one run and not in the next, because the downgrade waited on the model naming
+     the grounding item, and only items behind the leading hypothesis were challenged. Now the red
+     team node applies every pair in the grounding table by rule, to every moderate or strong item
+     whose allowed grounding item is present; the model still proposes alternatives for the
+     leading items and writes the explanation, and a fixed Arabic text is used when it does not.
+     Items without a grounding item are never downgraded. Without the red team (ablation) no
+     item is downgraded, as before.

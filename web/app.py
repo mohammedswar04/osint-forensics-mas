@@ -17,15 +17,16 @@ import re
 import secrets
 import uuid
 from pathlib import Path
+from urllib.parse import urlparse
 from typing import Any, Dict, Optional
 
-from flask import Flask, abort, jsonify, redirect, render_template, request, send_file, session, url_for
+from flask import Flask, abort, jsonify, make_response, redirect, render_template, request, send_file, session, url_for
 from markupsafe import Markup, escape
 
 from config import get_settings
 from core.risk import AXES
 from exporter.pdf_generator import build_report_context, generate_pdf_report, is_pdf
-from web import jobs
+from web import i18n, jobs
 
 logger = logging.getLogger(__name__)
 
@@ -78,9 +79,34 @@ def words(value: Any) -> Markup:
     return Markup(" ".join(f'<span class="w"><span class="wi">{escape(w)}</span></span>' for w in str(value).split()))
 
 
+@app.template_filter("tr")
+def tr_filter(value: Any) -> str:
+    """English for a fixed Arabic label when the page is in English (web/i18n.py)."""
+    return i18n.tr(value)
+
+
 @app.context_processor
 def globals_for_templates() -> Dict[str, Any]:
-    return {"access_required": bool(ACCESS_CODE), "access_ok": live_access_granted()}
+    lang = i18n.current_lang()
+    return {
+        "access_required": bool(ACCESS_CODE),
+        "access_ok": live_access_granted(),
+        "lang": lang,
+        "text_dir": "ltr" if lang == "en" else "rtl",
+        "t": i18n.t,
+    }
+
+
+@app.get("/lang/<code>")
+def set_language(code: str) -> Any:
+    """Switch the interface language and go back to the same page (same site only)."""
+    target = request.referrer or ""
+    parsed = urlparse(target)
+    back = parsed.path + (f"?{parsed.query}" if parsed.query else "") if parsed.netloc == request.host else url_for("home")
+    response = make_response(redirect(back or url_for("home")))
+    if code in i18n.LANGS:
+        response.set_cookie(i18n.COOKIE, code, max_age=365 * 24 * 3600, samesite="Lax")
+    return response
 
 
 # Pages ------------------------------------------------------------------------------------
@@ -171,6 +197,12 @@ def running(job_id: str) -> Any:
 def job_status(job_id: str) -> Any:
     job = _job_or_404(job_id)
     data = job.public()
+    lang = i18n.current_lang()
+    for node in data["nodes"]:
+        node["label"] = i18n.translate(node["label"], lang)
+    data["log"] = [{**entry, "text": i18n.translate(entry["text"], lang)} for entry in data["log"]]
+    if data.get("error"):
+        data["error"] = i18n.translate(data["error"], lang)
     data["tone"] = VERDICT_TONES.get(data["verdict"] or "", "unsure")
     data["result_url"] = url_for("result", job_id=job_id)
     return jsonify(data)

@@ -319,3 +319,61 @@ def test_mangled_arabic_is_rejected_but_normal_punctuation_is_not() -> None:
     assert not garbled_arabic("قال «الملك» — في بيان… اليوم")
     with pytest.raises(ValueError):
         parse_model_json(_Out, '{"text": "ا„مʙ„"}')
+
+
+# Red team: grounded downgrades by rule (amendment 8) -------------------------------------
+
+
+def _forensics_state() -> Dict[str, Any]:
+    return {
+        "forensics_report": {
+            "status": "completed",
+            "ela": {"reliable": True, "tampering_score": 0.77},
+            "exif": {"present": False},
+            "platform": {"recompressed": True, "likely_platform_ar": "غير محددة"},
+        },
+        "osint_report": {"status": "completed", "confirmed_matches": []},
+        "claim_report": {"status": "completed", "claims": [], "wikidata_checks": []},
+    }
+
+
+def test_red_team_downgrades_grounded_ela_even_when_the_model_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    import agents.decision as decision_mod
+    from agents.decision import apply_challenges, red_team_agent
+
+    def failing(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("model unavailable")
+
+    monkeypatch.setattr(decision_mod, "invoke_structured", failing)
+    state = _forensics_state()
+    update = red_team_agent(state)  # type: ignore[arg-type]
+    [challenge] = update["red_team_challenges"]
+    assert challenge["rule_grounded"] is True and challenge["alternative_ar"]
+    items = extract_evidence(state)
+    outcome = apply_challenges(items, update["red_team_challenges"])
+    ela = next(i for i in items if i.kind == "ela_outliers")
+    assert ela.strength == "weak" and outcome[0]["accepted"] is True
+
+
+def test_red_team_without_grounding_item_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    import agents.decision as decision_mod
+    from agents.decision import RedTeamOutput, red_team_agent
+
+    monkeypatch.setattr(decision_mod, "invoke_structured", lambda *a, **k: RedTeamOutput(challenges=[]))
+    state = _forensics_state()
+    state["forensics_report"]["platform"] = {"recompressed": False}
+    assert red_team_agent(state)["red_team_challenges"] == []  # type: ignore[arg-type]
+
+
+def test_cache_prefers_the_newest_of_equal_matches():
+    from core.cache_manager import CacheMatch, ForensicCacheManager
+
+    old = CacheMatch("old", {"created_at": "2026-12-15T12:17:54+00:00"}, 0, 1.0)
+    new = CacheMatch("new", {"created_at": "2026-12-15T12:44:14+00:00"}, 0, 1.0)
+    closer_but_older = CacheMatch("close", {"created_at": "2026-12-01T00:00:00+00:00"}, 0, 1.0)
+    farther = CacheMatch("far", {"created_at": "2026-12-20T00:00:00+00:00"}, 3, 1.0)
+    rank = ForensicCacheManager._rank
+    assert min([old, new], key=rank).record_id == "new"
+    assert min([new, old], key=rank).record_id == "new"
+    assert min([farther, closer_but_older], key=rank).record_id == "close"
+    assert rank(CacheMatch("x", {}, 0, 1.0)) > rank(old)  # a record without a date loses ties

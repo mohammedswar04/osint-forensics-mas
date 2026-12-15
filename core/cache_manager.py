@@ -184,9 +184,15 @@ class ForensicCacheManager:
         return best
 
     @staticmethod
-    def _rank(match: CacheMatch) -> tuple[int, float]:
+    def _rank(match: CacheMatch) -> tuple[int, float, float]:
+        """Closest image first, then closest claim; between equal matches the newest record wins,
+        because a re-analysis ("re-analyse without cache") must replace the verdict it corrects."""
         distance = match.hamming_distance if match.hamming_distance is not None else 65
-        return (distance, -match.cosine_similarity)
+        try:
+            created = datetime.fromisoformat(str(match.metadata.get("created_at") or "")).timestamp()
+        except ValueError:
+            created = 0.0
+        return (distance, -round(match.cosine_similarity, 4), -created)
 
     def check_cache(self, image_path: Path, claim_text: str, image_check: bool = True) -> Optional[InvestigationState]:
         """Return the stored investigation with ``cache_hit=True``, or ``None`` on a miss.

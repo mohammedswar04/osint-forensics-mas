@@ -217,6 +217,8 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
 - `red_team_agent` proposes an alternative explanation for each moderate/strong item behind
   the leading hypothesis. It downgrades an item one step only when the alternative is grounded
   in another item of an allowed kind (for example platform recompression explains ELA noise).
+  When such a grounding item exists the downgrade is applied by rule even if the model did not
+  cite it, so the outcome does not depend on the model (amendment 8, 2026-12-15).
 - `decision_agent` computes the verdict and confidence from the matrix with the fixed rules;
   ties and unmet conditions give `Inconclusive`. The risk score comes from `core/risk.py`:
   `round(100 × Σ wᵢ·sᵢ / Σ wᵢ)` over text truth 0.40, image AI/edited 0.25, image belongs to
@@ -259,7 +261,10 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
   Anime.js for small loops. Libraries and fonts load from CDNs (needs internet).
   Arabic headlines are split by word only, never by letter (letters must stay joined).
   Motion is on by default even when the system asks for reduced motion (owner's
-  decision, 2026-12-14); the footer button turns it off per browser. `APP_ACCESS_CODE` locks live analysis here too; saved cases stay open.
+  decision, 2026-12-14); the footer button turns it off per browser.
+  A header button switches the interface between Arabic (default) and English (cookie `lang`,
+  `web/i18n.py`; added 2026-12-15). English labels are keyed by the same codes as the Arabic
+  dictionaries; model-written content (report, evidence statements) stays Arabic. `APP_ACCESS_CODE` locks live analysis here too; saved cases stay open.
 - `benchmark_runner.py`: runs the benchmark cases with and without the red team (and
   without situation analysis), and produces the confusion matrix, per-class
   precision/recall/F1, false-positive rate, Inconclusive rate, and figures at 300 DPI.

@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl" data-theme="dark">
+<html lang="{{ lang }}" dir="{{ text_dir }}" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}منصة التحقق من الأخبار{% endblock %}</title>
+  <title>{% block title %}{{ t("منصة التحقق من الأخبار", "News verification") }}{% endblock %}</title>
   <script>
     // Apply the saved theme before the first paint so the page never flashes the other one.
     (function () {
@@ -16,26 +16,40 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Reem+Kufi:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/site.css') }}">
+  <script>
+    // Strings the scripts show, in the page's language.
+    window.UI = {{ {
+      "lang": lang,
+      "states": {"pending": t("بانتظار دوره", "Waiting"), "running": t("يعمل الآن", "Running"), "done": t("انتهى", "Done"), "cached": t("من الذاكرة", "From cache"), "skipped": t("غير لازم هنا", "Not needed")},
+      "stopped": t("توقف التحقيق.", "The investigation stopped."),
+      "lost": t("انقطع الاتصال بالخادم. إذا أُعيد تشغيله فقد ضاع هذا التحقيق؛ أعد التحليل وستأتي أي نتيجة محفوظة فوراً.", "The connection to the server was lost. If it restarted, this investigation is gone; run it again and any saved result will come back at once."),
+      "chosen": t("الصورة المختارة: ", "Chosen image: "),
+      "motion_on": t("تشغيل الحركة", "Turn motion on"),
+      "motion_off": t("إيقاف الحركة", "Turn motion off")
+    } | tojson }};
+  </script>
 </head>
 <body data-page="{{ page }}" data-tone="{{ tone }}">
-  <a class="skip" href="#main">انتقل إلى المحتوى</a>
-  <div class="wipe" aria-hidden="true"><span class="wipe-mark">تحقّق</span></div>
+  <a class="skip" href="#main">{{ t("انتقل إلى المحتوى", "Skip to content") }}</a>
+  <div class="wipe" aria-hidden="true"><span class="wipe-mark">{{ t("تحقّق", "Verify") }}</span></div>
 
   <header class="topbar">
-    <a class="mark" href="{{ url_for('home') }}" data-tone-next="cobalt" aria-label="الصفحة الرئيسية">
+    <a class="mark" href="{{ url_for('home') }}" data-tone-next="cobalt" aria-label="{{ t('الصفحة الرئيسية', 'Home page') }}">
       <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
         <circle cx="13" cy="13" r="9" fill="none" stroke="currentColor" stroke-width="3"/>
         <path d="M20 20l8 8" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>
         <path class="mark-scan" d="M7 13h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
       </svg>
-      <span>تحقّق</span>
+      <span>{{ t("تحقّق", "Verify") }}</span>
     </a>
-    <nav class="links" aria-label="التنقل">
-      <a href="{{ url_for('home') }}" data-tone-next="cobalt" {% if page == 'home' %}aria-current="page"{% endif %}>كيف يعمل</a>
-      <a href="{{ url_for('investigate') }}" data-tone-next="signal" {% if page in ('investigate', 'running') %}aria-current="page"{% endif %}>تحقّق من خبر</a>
-      <a href="{{ url_for('method') }}" data-tone-next="lime" {% if page == 'method' %}aria-current="page"{% endif %}>المنهجية والأوزان</a>
+    <nav class="links" aria-label="{{ t('التنقل', 'Navigation') }}">
+      <a href="{{ url_for('home') }}" data-tone-next="cobalt" {% if page == 'home' %}aria-current="page"{% endif %}>{{ t("كيف يعمل", "How it works") }}</a>
+      <a href="{{ url_for('investigate') }}" data-tone-next="signal" {% if page in ('investigate', 'running') %}aria-current="page"{% endif %}>{{ t("تحقّق من خبر", "Check a post") }}</a>
+      <a href="{{ url_for('method') }}" data-tone-next="lime" {% if page == 'method' %}aria-current="page"{% endif %}>{{ t("المنهجية والأوزان", "Method and weights") }}</a>
     </nav>
-    <button class="theme" type="button" aria-label="تبديل الوضع الليلي والفاتح" title="الوضع الليلي / الفاتح">
+    {% if lang == "en" %}<a class="lang-switch" href="{{ url_for('set_language', code='ar') }}" lang="ar" hreflang="ar" data-no-transition title="التبديل إلى العربية">عربي</a>
+    {% else %}<a class="lang-switch" href="{{ url_for('set_language', code='en') }}" lang="en" hreflang="en" data-no-transition title="Switch to English">English</a>{% endif %}
+    <button class="theme" type="button" aria-label="{{ t('تبديل الوضع الليلي والفاتح', 'Switch between dark and light') }}" title="{{ t('الوضع الليلي / الفاتح', 'Dark / light') }}">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
         <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/>
         <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>
@@ -48,9 +62,9 @@
   </main>
 
   <footer class="foot">
-    <p>مشروع تخرج: نظام متعدد الوكلاء للتحقق من الأخبار المصوّرة. الدرجات احتمالية، والحكم يُحسب بقواعد ثابتة معلنة.</p>
-    <p><button class="motion-toggle" type="button" aria-pressed="false" hidden>تشغيل الحركة</button></p>
-    <p>تقييمات تحيّز وسائل الإعلام من <a href="https://www.allsides.com/media-bias/ratings" rel="noopener" target="_blank">AllSides</a> برخصة CC BY-NC 4.0.</p>
+    <p>{{ t("مشروع تخرج: نظام متعدد الوكلاء للتحقق من الأخبار المصوّرة. الدرجات احتمالية، والحكم يُحسب بقواعد ثابتة معلنة.", "Graduation project: a multi-agent system that verifies news posts with images. Scores are probabilities; the verdict is computed by fixed, published rules.") }}</p>
+    <p><button class="motion-toggle" type="button" aria-pressed="false" hidden>{{ t("تشغيل الحركة", "Turn motion on") }}</button></p>
+    <p>{{ t("تقييمات تحيّز وسائل الإعلام من", "Media bias ratings from") }} <a href="https://www.allsides.com/media-bias/ratings" rel="noopener" target="_blank">AllSides</a> {{ t("برخصة CC BY-NC 4.0.", "under CC BY-NC 4.0.") }}</p>
   </footer>
 
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>

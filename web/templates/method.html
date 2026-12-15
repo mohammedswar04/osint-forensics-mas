@@ -1,43 +1,44 @@
 {% extends "base.html" %}
-{% block title %}المنهجية والأوزان{% endblock %}
+{% block title %}{{ t("المنهجية والأوزان", "Method and weights") }}{% endblock %}
 {% block content %}
 <section class="page-head">
-  <h1 class="giant split">{{ "معادلة واحدة لكل الأخبار" | words }}</h1>
-  <p class="lede">الحكم تحسبه قواعد ثابتة من مصفوفة الأدلة. نسبة الخطورة رقم منفصل يلخص الإجابات عن الأسئلة الثلاثة وتحيّز الجهة الناشرة، بالأوزان التالية.</p>
+  <h1 class="giant split">{{ t("معادلة واحدة لكل الأخبار", "One formula for every post") | words }}</h1>
+  <p class="lede">{{ t("الحكم تحسبه قواعد ثابتة من مصفوفة الأدلة. نسبة الخطورة رقم منفصل يلخص الإجابات عن الأسئلة الثلاثة وتحيّز الجهة الناشرة، بالأوزان التالية.", "Fixed rules compute the verdict from the evidence matrix. The risk score is a separate number that sums up the answers to the three questions and the publishing outlet's bias, with these weights.") }}</p>
 </section>
 
 <section class="formula-block">
-  <p class="formula big">النسبة = ١٠٠ × مجموع (الوزن × الدرجة) ÷ مجموع أوزان المحاور المفحوصة</p>
+  <p class="formula big">{{ t("النسبة = ١٠٠ × مجموع (الوزن × الدرجة) ÷ مجموع أوزان المحاور المفحوصة", "Risk = 100 × Σ (weight × score) ÷ Σ weights of the checked axes") }}</p>
   <ul class="bars">
     {% for key, weight, title in axes %}
-    <li><span class="bar-label">{{ title }}</span><span class="bar"><span class="bar-fill" style="--w: {{ (weight * 100) | int }}%"></span></span><b class="bar-num" data-count="{{ (weight * 100) | int }}">{{ (weight * 100) | int }}%</b></li>
+    <li><span class="bar-label">{{ title | tr }}</span><span class="bar"><span class="bar-fill" style="--w: {{ (weight * 100) | int }}%"></span></span><b class="bar-num" data-count="{{ (weight * 100) | int }}">{{ (weight * 100) | int }}%</b></li>
     {% endfor %}
   </ul>
 </section>
 
 <section class="scales">
-  <h2 class="sec-title split">{{ "درجة كل محور" | words }}</h2>
+  <h2 class="sec-title split">{{ t("درجة كل محور", "Each axis's score") | words }}</h2>
   <div class="table-wrap">
     <table class="matrix">
-      <thead><tr><th scope="col">المحور</th><th scope="col">ضد الخبر</th><th scope="col">غير معروف</th><th scope="col">مع الخبر</th></tr></thead>
+      <thead><tr><th scope="col">{{ t("المحور", "Axis") }}</th><th scope="col">{{ t("ضد الخبر", "Against the post") }}</th><th scope="col">{{ t("غير معروف", "Unknown") }}</th><th scope="col">{{ t("مع الخبر", "For the post") }}</th></tr></thead>
       <tbody>
-        <tr><td>صحة نص الخبر</td><td>تنفيه المصادر: 1.0 أو 0.8 أو 0.6 حسب قوة الدليل</td><td>0.5</td><td>تؤيده المصادر: 0.3 أو 0.15 أو 0</td></tr>
-        <tr><td>الصورة مولّدة أو معدّلة</td><td>علامات توليد أو تعديل: 1.0 أو 0.8 أو 0.6</td><td>—</td><td>لا علامة: 0.2</td></tr>
-        <tr><td>الصورة تخص الخبر</td><td>من حدث آخر: 1.0 أو 0.8 أو 0.6</td><td>0.5</td><td>متسقة: 0.3 أو 0.15 أو 0</td></tr>
-        <tr><td>تحيّز الجهة الناشرة</td><td>يسار أو يمين صريح: 1.0</td><td>يميل لأحد الطرفين أو متنوع: 0.5</td><td>وسط: 0</td></tr>
+        <tr><td>{{ t("صحة نص الخبر", "Truth of the text") }}</td><td>{{ t("تنفيه المصادر، أو قصة قديمة أُعيد نشرها: 1.0 أو 0.8 أو 0.6 حسب قوة الدليل", "Sources refute it, or an old story re-shared: 1.0, 0.8 or 0.6 by strength of evidence") }}</td><td>0.5</td><td>{{ t("تؤيده المصادر: 0.3 أو 0.15 أو 0", "Sources support it: 0.3, 0.15 or 0") }}</td></tr>
+        <tr><td>{{ t("الصورة مولّدة أو معدّلة", "Image generated or edited") }}</td><td>{{ t("علامات توليد أو تعديل: 1.0 أو 0.8 أو 0.6", "Signs of generation or editing: 1.0, 0.8 or 0.6") }}</td><td>—</td><td>{{ t("لا علامة: 0.2", "No sign: 0.2") }}</td></tr>
+        <tr><td>{{ t("الصورة تخص الخبر", "Image belongs to the post") }}</td><td>{{ t("من حدث آخر: 1.0 أو 0.8 أو 0.6", "From another event: 1.0, 0.8 or 0.6") }}</td><td>0.5</td><td>{{ t("متسقة: 0.3 أو 0.15 أو 0", "Consistent: 0.3, 0.15 or 0") }}</td></tr>
+        <tr><td>{{ t("تحيّز الجهة الناشرة", "Publishing outlet's bias") }}</td><td>{{ t("يسار أو يمين صريح: 1.0", "Left or Right: 1.0") }}</td><td>{{ t("يميل لأحد الطرفين أو متنوع: 0.5", "Lean Left, Lean Right or Mixed: 0.5") }}</td><td>{{ t("وسط: 0", "Center: 0") }}</td></tr>
       </tbody>
     </table>
   </div>
-  <p class="note">«لا علامة» في الصورة درجتها 0.2 لا صفر، لأن غياب العلامة لا يثبت أن الصورة أصلية.</p>
+  <p class="note">{{ t("«لا علامة» في الصورة درجتها 0.2 لا صفر، لأن غياب العلامة لا يثبت أن الصورة أصلية.", "“No sign” in the image scores 0.2, not zero, because the absence of a sign does not prove the image is genuine.") }}</p>
+  <p class="note">{{ t("فحص الصورة اختياري. إذا لم يُطلب يُستبعد محورا الصورة وتتوزع أوزانهما على النص والتحيّز.", "The image check is optional. When it is not requested, both image axes are left out and their weight goes to the text and the bias.") }}</p>
 </section>
 
 <section class="limits">
-  <h2 class="sec-title split">{{ "حدود يجب أن تعرفها" | words }}</h2>
+  <h2 class="sec-title split">{{ t("حدود يجب أن تعرفها", "Limits you should know") | words }}</h2>
   <ul class="plain">
-    <li>تقييمات AllSides تغطي في الغالب وسائل إعلام أمريكية على محور يسار ويمين أمريكي. معظم القنوات العربية غير مصنّفة، فيُستبعد محور التحيّز عندها ولا يُخترع لها تصنيف.</li>
-    <li>التحيّز لا يقرر الحكم وحده: إذا كانت كل المصادر التي تنفي النص أو تؤيده يساراً أو يميناً صريحاً، يضعف الدليل درجة واحدة فقط.</li>
-    <li>الصفحات التي تُحدَّث باستمرار، مثل معارض الصور السنوية، لا تؤرّخ الصورة.</li>
-    <li>غياب البيانات الوصفية وضغط منصات التواصل ليسا دليل تلاعب.</li>
+    <li>{{ t("تقييمات AllSides تغطي في الغالب وسائل إعلام أمريكية على محور يسار ويمين أمريكي. معظم القنوات العربية غير مصنّفة، فيُستبعد محور التحيّز عندها ولا يُخترع لها تصنيف.", "AllSides ratings mostly cover US media on a US left-right axis. Most Arabic outlets are unrated, so the bias axis is left out for them and no rating is invented.") }}</li>
+    <li>{{ t("التحيّز لا يقرر الحكم وحده: إذا كانت كل المصادر التي تنفي النص أو تؤيده يساراً أو يميناً صريحاً، يضعف الدليل درجة واحدة فقط.", "Bias never decides the verdict on its own: when every source refuting or supporting the text is rated Left or Right, the evidence is weakened by one step only.") }}</li>
+    <li>{{ t("الصفحات التي تُحدَّث باستمرار، مثل معارض الصور السنوية، لا تؤرّخ الصورة.", "Pages that keep being updated, such as yearly photo galleries, do not date an image.") }}</li>
+    <li>{{ t("غياب البيانات الوصفية وضغط منصات التواصل ليسا دليل تلاعب.", "Missing metadata and social-media compression are not evidence of tampering.") }}</li>
   </ul>
 </section>
 {% endblock %}

@@ -386,7 +386,7 @@ def _context_view(context: Mapping[str, Any]) -> Dict[str, Any]:
 
 STRENGTH_AR = {"strong": "قوي", "moderate": "متوسط", "weak": "ضعيف"}
 STANCE_SYMBOLS = {"+": "✔", "-": "✘", "0": "·"}
-SOURCE_AR = {"forensics": "جنائي", "osint": "مصادر مفتوحة", "claim": "نص"}
+SOURCE_AR = {"forensics": "جنائي", "osint": "مصادر مفتوحة", "osint_text": "تتبّع الخبر", "claim": "نص"}
 MATRIX_HYPOTHESES = (
     Verdict.AUTHENTIC.value,
     Verdict.OUT_OF_CONTEXT.value,

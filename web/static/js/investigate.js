@@ -55,7 +55,7 @@
       if (event.dataTransfer.files.length) { input.files = event.dataTransfer.files; input.dispatchEvent(new Event("change")); }
     });
     input.addEventListener("change", function () {
-      if (input.files.length) hint.textContent = "الصورة المختارة: " + input.files[0].name;
+      if (input.files.length) hint.textContent = (window.UI ? window.UI.chosen : "الصورة المختارة: ") + input.files[0].name;
     });
   }
 })();

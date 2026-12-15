@@ -1,69 +1,70 @@
 {% extends "base.html" %}
-{% block title %}تحقّق من خبر{% endblock %}
+{% block title %}{{ t("تحقّق من خبر", "Check a post") }}{% endblock %}
 {% block content %}
 <section class="page-head">
-  <h1 class="giant split">{{ "ماذا تريد أن تتحقق منه؟" | words }}</h1>
-  <p class="lede">التحقق من النص وحده يستغرق دقيقتين أو ثلاثاً، ومع فحص الصورة قد يطول إلى عشر دقائق، معظمها في البحث عن نسخ سابقة لها. القضايا المحفوظة تُفتح فوراً.</p>
+  <h1 class="giant split">{{ t("ماذا تريد أن تتحقق منه؟", "What do you want to check?") | words }}</h1>
+  <p class="lede">{{ t("التحقق من النص وحده يستغرق دقيقتين أو ثلاثاً، ومع فحص الصورة قد يطول إلى عشر دقائق، معظمها في البحث عن نسخ سابقة لها. القضايا المحفوظة تُفتح فوراً.", "Checking the text alone takes two or three minutes; with the image check it can take up to ten, mostly spent looking for earlier copies of the image. Saved cases open at once.") }}</p>
 </section>
 
 {% if error %}
-<div class="alert" role="alert"><b>لم يبدأ التحقيق.</b> {{ error }}</div>
+<div class="alert" role="alert"><b>{{ t("لم يبدأ التحقيق.", "The investigation did not start.") }}</b> {{ error | tr }}</div>
 {% endif %}
 
 <section class="workbench">
-  <div class="modes" role="tablist" aria-label="طريقة الإدخال">
-    <button role="tab" type="button" data-mode="url" aria-selected="{{ 'true' if mode == 'url' else 'false' }}">رابط منشور</button>
-    <button role="tab" type="button" data-mode="upload" aria-selected="{{ 'true' if mode == 'upload' else 'false' }}">رفع صورة</button>
-    <button role="tab" type="button" data-mode="demo" aria-selected="{{ 'true' if mode == 'demo' else 'false' }}">قضية محفوظة</button>
+  <div class="modes" role="tablist" aria-label="{{ t('طريقة الإدخال', 'Input method') }}">
+    <button role="tab" type="button" data-mode="url" aria-selected="{{ 'true' if mode == 'url' else 'false' }}">{{ t("رابط منشور", "Post link") }}</button>
+    <button role="tab" type="button" data-mode="upload" aria-selected="{{ 'true' if mode == 'upload' else 'false' }}">{{ t("رفع صورة", "Upload an image") }}</button>
+    <button role="tab" type="button" data-mode="demo" aria-selected="{{ 'true' if mode == 'demo' else 'false' }}">{{ t("قضية محفوظة", "Saved case") }}</button>
   </div>
 
   <div class="panels">
     {% if access_required and not access_ok %}
     <form class="panel lock" data-panel="url upload" method="post" action="{{ url_for('access') }}">
-      <h2>التحليل الحي يحتاج رمز وصول</h2>
-      <p>التحليل يستهلك حصص النماذج المجانية لصاحب المشروع. القضايا المحفوظة متاحة للجميع.</p>
-      <label class="field"><span>رمز الوصول</span><input type="password" name="access_code" autocomplete="off" required></label>
-      <button class="btn primary" type="submit">فتح التحليل الحي</button>
+      <h2>{{ t("التحليل الحي يحتاج رمز وصول", "Live analysis needs an access code") }}</h2>
+      <p>{{ t("التحليل يستهلك حصص النماذج المجانية لصاحب المشروع. القضايا المحفوظة متاحة للجميع.", "Analysis uses the project owner's free model quota. Saved cases are open to everyone.") }}</p>
+      <label class="field"><span>{{ t("رمز الوصول", "Access code") }}</span><input type="password" name="access_code" autocomplete="off" required></label>
+      <button class="btn primary" type="submit">{{ t("فتح التحليل الحي", "Unlock live analysis") }}</button>
     </form>
     {% else %}
     <form class="panel" data-panel="url upload" method="post" action="{{ url_for('start_investigation') }}" enctype="multipart/form-data">
       <input type="hidden" name="mode" value="{{ mode if mode in ('url', 'upload') else 'url' }}">
-      <label class="field only-url"><span>رابط المنشور أو المقال</span>
+      <label class="field only-url"><span>{{ t("رابط المنشور أو المقال", "Link to the post or article") }}</span>
         <input type="url" name="url" dir="ltr" placeholder="https://" inputmode="url">
       </label>
-      <label class="field only-upload drop"><span>صورة المنشور</span>
+      <label class="field only-upload drop"><span>{{ t("صورة المنشور", "The post's image") }}</span>
         <input type="file" name="image" accept="image/*">
-        <em class="drop-hint">اسحب الصورة هنا أو اختر ملفاً (حتى 25 ميغابايت)</em>
+        <em class="drop-hint">{{ t("اسحب الصورة هنا أو اختر ملفاً (حتى 25 ميغابايت)", "Drag the image here or choose a file (up to 25 MB)") }}</em>
       </label>
-      <label class="field"><span class="only-url">نص المنشور (اختياري، يُؤخذ من الصفحة إن تركته فارغاً)</span><span class="only-upload">نص المنشور</span>
-        <textarea name="claim" rows="4" placeholder="الصق النص كما نُشر، بكلمات الإثارة والوسوم. سيحذفها النظام ويُبقي الحقائق."></textarea>
+      <label class="field"><span class="only-url">{{ t("نص المنشور (اختياري، يُؤخذ من الصفحة إن تركته فارغاً)", "Text of the post (optional; taken from the page if left empty)") }}</span><span class="only-upload">{{ t("نص المنشور", "Text of the post") }}</span>
+        <textarea name="claim" rows="4" dir="auto" placeholder="{{ t('الصق النص كما نُشر، بكلمات الإثارة والوسوم. سيحذفها النظام ويُبقي الحقائق.', 'Paste the text as published, clickbait and hashtags included. The system removes them and keeps the facts.') }}"></textarea>
       </label>
       <div class="row2">
-        <label class="field"><span>تاريخ الحدث كما يزعمه المنشور (اختياري)</span><input type="date" name="claimed_date"></label>
-        <label class="field"><span>المكان (اختياري)</span><input type="text" name="claimed_place" placeholder="مثال: بيروت"></label>
+        <label class="field"><span>{{ t("تاريخ الحدث كما يزعمه المنشور (اختياري)", "Date of the event as the post claims (optional)") }}</span><input type="date" name="claimed_date"></label>
+        <label class="field"><span>{{ t("المكان (اختياري)", "Place (optional)") }}</span><input type="text" name="claimed_place" dir="auto" placeholder="{{ t('مثال: بيروت', 'For example: Beirut') }}"></label>
       </div>
-      <label class="check image-check"><input type="checkbox" name="image_check"> <span>افحص الصورة أيضاً (أبطأ): هل هي مولّدة أو معدّلة، وهل تعود فعلاً لهذا الخبر؟ دون هذا الخيار يُتحقق من النص وحده ويُتتبَّع الخبر في المصادر المفتوحة.</span></label>
+      <label class="check image-check"><input type="checkbox" name="image_check"> <span>{{ t("افحص الصورة أيضاً (أبطأ): هل هي مولّدة أو معدّلة، وهل تعود فعلاً لهذا الخبر؟ دون هذا الخيار يُتحقق من النص وحده ويُتتبَّع الخبر في المصادر المفتوحة.", "Check the image too (slower): is it generated or edited, and does it really belong to this post? Without this option only the text is verified and the story is traced in open sources.") }}</span></label>
       <details class="more">
-        <summary>خيارات متقدمة</summary>
-        <label class="field"><span>دور الصورة في المنشور</span>
-          <select name="image_role">{% for key, label in roles.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+        <summary>{{ t("خيارات متقدمة", "Advanced options") }}</summary>
+        <label class="field"><span>{{ t("دور الصورة في المنشور", "Role of the image in the post") }}</span>
+          <select name="image_role">{% for key, label in roles.items() %}<option value="{{ key }}">{{ label | tr }}</option>{% endfor %}</select>
         </label>
-        <label class="check"><input type="checkbox" name="red_team" checked> <span>تشغيل الفريق الأحمر (أوقفه للمقارنة فقط)</span></label>
-        <label class="check"><input type="checkbox" name="refresh_cache"> <span>تجاهل النتيجة المحفوظة وأعد التحليل</span></label>
+        <label class="check"><input type="checkbox" name="red_team" checked> <span>{{ t("تشغيل الفريق الأحمر (أوقفه للمقارنة فقط)", "Run the red team (turn it off for comparison only)") }}</span></label>
+        <label class="check"><input type="checkbox" name="refresh_cache"> <span>{{ t("تجاهل النتيجة المحفوظة وأعد التحليل", "Ignore the saved result and analyse again") }}</span></label>
       </details>
-      <button class="btn primary big" type="submit">ابدأ التحقق</button>
+      {% if lang == "en" %}<p class="note">The report and the analysis findings are written in Arabic.</p>{% endif %}
+      <button class="btn primary big" type="submit">{{ t("ابدأ التحقق", "Start checking") }}</button>
     </form>
     {% endif %}
 
     <div class="panel" data-panel="demo">
-      <h2>قضايا محفوظة</h2>
-      <p>حالتان عربيتان توضيحيتان تُحمَّلان من الذاكرة المؤقتة دون إنترنت ودون أي نموذج لغوي.</p>
+      <h2>{{ t("قضايا محفوظة", "Saved cases") }}</h2>
+      <p>{{ t("حالتان عربيتان توضيحيتان تُحمَّلان من الذاكرة المؤقتة دون إنترنت ودون أي نموذج لغوي.", "Two illustrative Arabic cases loaded from the cache, with no internet and no language model.") }}</p>
       <ul class="cases">
         {% for case_id, label in demo_cases.items() %}
         <li>
           <form method="post" action="{{ url_for('demo') }}">
             <input type="hidden" name="case_id" value="{{ case_id }}">
-            <button class="case-btn" type="submit">{{ label }}</button>
+            <button class="case-btn" type="submit">{{ label | tr }}</button>
           </form>
         </li>
         {% endfor %}

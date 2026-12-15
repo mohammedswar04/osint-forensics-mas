@@ -11,7 +11,7 @@
   var started = Date.now();
   var seen = 0;
   var pulses = {};
-  var STATE_AR = { pending: "بانتظار دوره", running: "يعمل الآن", done: "انتهى", cached: "من الذاكرة", skipped: "غير لازم هنا" };
+  var STATE_AR = (window.UI && window.UI.states) || { pending: "بانتظار دوره", running: "يعمل الآن", done: "انتهى", cached: "من الذاكرة", skipped: "غير لازم هنا" };
 
   setInterval(function () {
     var s = Math.floor((Date.now() - started) / 1000);
@@ -60,14 +60,14 @@
           else window.location.href = data.result_url;
         } else if (data.state === "failed") {
           alertBox.hidden = false;
-          alertBox.textContent = data.error || "توقف التحقيق.";
+          alertBox.textContent = data.error || (window.UI ? window.UI.stopped : "توقف التحقيق.");
         } else {
           setTimeout(poll, 1500);
         }
       })
       .catch(function () {
         alertBox.hidden = false;
-        alertBox.textContent = "انقطع الاتصال بالخادم. إذا أُعيد تشغيله فقد ضاع هذا التحقيق؛ أعد التحليل وستأتي أي نتيجة محفوظة فوراً.";
+        alertBox.textContent = window.UI ? window.UI.lost : "انقطع الاتصال بالخادم.";
         setTimeout(poll, 5000);
       });
   }

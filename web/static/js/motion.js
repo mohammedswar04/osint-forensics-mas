@@ -29,7 +29,7 @@
   if (motionButton) {
     motionButton.hidden = false;
     motionButton.setAttribute("aria-pressed", String(!reduce));
-    motionButton.textContent = reduce ? "تشغيل الحركة" : "إيقاف الحركة";
+    motionButton.textContent = window.UI ? (reduce ? window.UI.motion_on : window.UI.motion_off) : (reduce ? "تشغيل الحركة" : "إيقاف الحركة");
     motionButton.addEventListener("click", function () {
       localStorage.setItem("motion", reduce ? "on" : "off");
       window.location.reload();
@@ -236,12 +236,13 @@
     }
 
     /* The pipeline slides sideways while the page scrolls down. In RTL the track overflows to
-       the left, so it moves right. */
+       the left, so it moves right; in LTR (English) it moves left. */
+    var trackSign = document.documentElement.dir === "ltr" ? -1 : 1;
     var track = document.querySelector(".track");
     if (track) {
       var distance = function () { return Math.max(0, track.scrollWidth - window.innerWidth); };
       gsap.to(track, {
-        x: function () { return distance(); }, ease: "none",
+        x: function () { return trackSign * distance(); }, ease: "none",
         scrollTrigger: {
           trigger: ".pipeline", start: "top top", end: function () { return "+=" + distance(); },
           pin: true, scrub: 0.8, invalidateOnRefresh: true,
