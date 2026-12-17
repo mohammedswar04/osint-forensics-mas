@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date
 from io import BytesIO
 from pathlib import Path
 from typing import Any, List

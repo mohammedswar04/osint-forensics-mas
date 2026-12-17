@@ -27,7 +27,6 @@ from core.evidence import (
     GUILTY,
     HYPOTHESES,
     OOC,
-    WEIGHTS,
     EvidenceItem,
     extract_evidence,
 )

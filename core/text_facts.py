@@ -9,7 +9,7 @@ Two layers:
 1. :func:`clean_text` is deterministic: it strips links, mentions, emojis, filler phrases from a
    fixed list and decorative punctuation, and keeps names, numbers and dates.
 2. The situation analysis (``agents.context_agent``) asks the model to restate the cleaned text
-   as short neutral facts (``case_context["facts_ar"]``). :func:`post_facts_text` returns those
+   as short neutral facts (``case_context["facts_ar"]``). :func:`post_facts` returns those
    facts, or the cleaned text when there is no situation analysis.
 
 The original text is never changed: it stays in ``claim_text`` for the cache key and the report.
@@ -125,8 +125,3 @@ def post_facts(state: Mapping[str, Any]) -> List[str]:
         text = f"{text}\n{description}"
     cleaned = clean_text(text)
     return [cleaned] if cleaned else []
-
-
-def post_facts_text(state: Mapping[str, Any]) -> str:
-    """The facts as one block of text, for prompts and search planning."""
-    return "\n".join(f"- {fact}" for fact in post_facts(state))

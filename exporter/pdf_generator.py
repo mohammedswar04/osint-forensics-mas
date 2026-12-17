@@ -286,10 +286,6 @@ def reverse_search_links(state: Mapping[str, Any]) -> Dict[str, Any]:
     return {"by_url": bool(image_url), "links": links}
 
 
-def _yes_no(value: Any) -> str:
-    return "نعم" if value else "لا"
-
-
 CHECK_NAMES_AR = {
     "forensics": "التحليل الجنائي للصورة",
     "osint": "التتبع في المصادر المفتوحة",

@@ -44,8 +44,7 @@ Three problems drive every design decision. Keep them in mind when making trade-
 ```
 Claude-OSINT/
 ├── SPEC.md, requirements.md, design.md   # engineering docs; keep in sync with the code
-├── README.md                # bilingual; also carries Hugging Face Space front matter
-├── Dockerfile               # Hugging Face Spaces image (unused: Docker Spaces now need PRO)
+├── README.md                # bilingual
 ├── .devcontainer/           # GitHub Codespaces: Dockerfile, devcontainer.json, setup.sh, start.sh,
 │                            #   codespace.ps1 (start/stop the codespace, keep the link public)
 ├── config.py                # LLMRouter: Gemini -> OpenRouter -> Ollama fallback, all settings

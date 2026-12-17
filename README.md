@@ -1,14 +1,3 @@
----
-title: OSINT Forensics MAS
-emoji: 🔎
-colorFrom: blue
-colorTo: gray
-sdk: docker
-app_port: 7860
-pinned: false
-short_description: Multi-agent verification of news images and their claims
----
-
 # منصة التحقق الجنائي الرقمي · OSINT Forensics MAS
 
 نظام متعدد الوكلاء (مشروع تخرج) يتحقق من مصدر صورة إخبارية والادعاء المرافق لها. يبدأ بتحليل الموقف لفهم نوع المنشور وما يجب التحقق منه، ثم يشغّل الفحوص ذات الصلة فقط:

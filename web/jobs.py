@@ -11,13 +11,12 @@ import logging
 import threading
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 from urllib.parse import urlparse
 
 from agents import get_shared_cache_manager
-from core.cache_manager import ForensicCacheManager, build_demo_cases
+from core.cache_manager import build_demo_cases
 from core.graph import (
     CACHE_NODE,
     CLAIM_NODE,
@@ -108,7 +107,6 @@ class Job:
     log: List[Dict[str, str]] = field(default_factory=list)
     result: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
-    started_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
     def public(self) -> Dict[str, Any]:
         verdict = ((self.result or {}).get("final_verdict") or {}) if self.result else {}
