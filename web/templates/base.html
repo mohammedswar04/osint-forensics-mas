@@ -23,9 +23,7 @@
       "states": {"pending": t("بانتظار دوره", "Waiting"), "running": t("يعمل الآن", "Running"), "done": t("انتهى", "Done"), "cached": t("من الذاكرة", "From cache"), "skipped": t("غير لازم هنا", "Not needed")},
       "stopped": t("توقف التحقيق.", "The investigation stopped."),
       "lost": t("انقطع الاتصال بالخادم. إذا أُعيد تشغيله فقد ضاع هذا التحقيق؛ أعد التحليل وستأتي أي نتيجة محفوظة فوراً.", "The connection to the server was lost. If it restarted, this investigation is gone; run it again and any saved result will come back at once."),
-      "chosen": t("الصورة المختارة: ", "Chosen image: "),
-      "motion_on": t("تشغيل الحركة", "Turn motion on"),
-      "motion_off": t("إيقاف الحركة", "Turn motion off")
+      "chosen": t("الصورة المختارة: ", "Chosen image: ")
     } | tojson }};
   </script>
 </head>
@@ -62,9 +60,7 @@
   </main>
 
   <footer class="foot">
-    <p>{{ t("مشروع تخرج: نظام متعدد الوكلاء للتحقق من الأخبار المصوّرة. الدرجات احتمالية، والحكم يُحسب بقواعد ثابتة معلنة.", "Graduation project: a multi-agent system that verifies news posts with images. Scores are probabilities; the verdict is computed by fixed, published rules.") }}</p>
-    {% if is_admin %}<p><a href="{{ url_for('admin') }}">{{ t("لوحة الإدارة", "Admin dashboard") }}</a></p>{% endif %}
-    <p><button class="motion-toggle" type="button" aria-pressed="false" hidden>{{ t("تشغيل الحركة", "Turn motion on") }}</button></p>
+    <p>{{ t("هذا النظام يعتمد على الذكاء الاصطناعي، وقد يخطئ في النتيجة. تحقّق من المصادر قبل أن تعتمد عليها.", "This system relies on artificial intelligence and can get the result wrong. Check the sources before you rely on it.") }}</p>
     <p>{{ t("تقييمات تحيّز وسائل الإعلام من", "Media bias ratings from") }} <a href="https://www.allsides.com/media-bias/ratings" rel="noopener" target="_blank">AllSides</a> {{ t("برخصة CC BY-NC 4.0.", "under CC BY-NC 4.0.") }}</p>
   </footer>
 

@@ -285,20 +285,27 @@ main > section { padding: clamp(3.5rem, 9vw, 8rem) var(--pad); }
 :root[data-theme="light"].js-motion .q-stage .q p,
 :root[data-theme="light"].js-motion .q-stage .q-num { color: inherit; }
 
-/* Home: pipeline (horizontal on scroll) ---------------------------------------------------------- */
-.pipeline { padding-inline: 0; }
-.track { padding-inline: var(--pad); }
-.track-title { font-size: var(--step-4); }
-.stages { list-style: none; counter-reset: stage; margin: 2rem 0 0; padding: 0; display: grid; gap: 1.5rem; }
-.stages li { counter-increment: stage; border-top: 2px solid var(--ink); padding-top: 1rem; max-width: 34rem; }
-.stages li::before { content: counter(stage, arabic-indic); display: block; font: 700 clamp(3rem, 6vw, 5rem) / 1 var(--font-display); color: var(--accent); margin-bottom: 0.4rem; }
+/* Home: pipeline (stacked cards that pile up while the page scrolls) ------------------------------ */
+.track { max-width: 46rem; margin-inline: auto; }
+.track-title { font-size: var(--step-4); margin-bottom: 2rem; }
+.stages { list-style: none; counter-reset: stage; margin: 0; padding: 0 0 12vh; display: grid; gap: 22vh; }
+.stages li {
+  --i: 0;
+  counter-increment: stage;
+  position: sticky; top: calc(6.5rem + var(--i) * 1.1rem);
+  display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 1.4rem; align-items: start;
+  min-height: 15rem; padding: clamp(1.5rem, 4vw, 2.5rem);
+  background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--accent);
+  border-radius: 1.4rem; box-shadow: 0 -10px 40px -18px rgba(0, 0, 0, 0.35);
+  will-change: transform;
+}
+.stages li:nth-child(2) { --i: 1; }
+.stages li:nth-child(3) { --i: 2; }
+.stages li:nth-child(4) { --i: 3; }
+.stages li:nth-child(5) { --i: 4; }
+.stages li::before { content: counter(stage, arabic-indic); grid-row: span 2; font: 700 clamp(3rem, 6vw, 5rem) / 1 var(--font-display); color: var(--accent); }
 .stages b { display: block; font: 700 var(--step-2) / 1.3 var(--font-display); margin-bottom: 0.4rem; }
-.stages span { color: var(--muted); }
-.js-motion .pipeline { height: 100svh; display: flex; align-items: center; overflow: hidden; }
-.js-motion .track { display: flex; align-items: flex-end; gap: clamp(2rem, 5vw, 5rem); width: max-content; }
-.js-motion .track-title { width: min(26rem, 70vw); flex: none; font-size: clamp(2.6rem, 6vw, 5rem); }
-.js-motion .stages { display: flex; gap: clamp(2rem, 5vw, 5rem); margin: 0; }
-.js-motion .stages li { width: min(24rem, 72vw); flex: none; }
+.stages span { color: var(--muted); font-size: var(--step-1); line-height: 1.7; }
 
 /* Home: weights ------------------------------------------------------------------------------- */
 .weights h2 { font-size: var(--step-4); }
@@ -370,6 +377,7 @@ main > section { padding: clamp(3.5rem, 9vw, 8rem) var(--pad); }
 .dials { display: flex; flex-wrap: wrap; gap: clamp(2rem, 6vw, 5rem); margin: 1.5rem 0 2rem; }
 .dial b { display: block; font: 700 clamp(3rem, 7vw, 5.6rem) / 1 var(--font-display); }
 .dial span { font-weight: 500; opacity: 0.85; }
+.dials-note { align-self: flex-end; max-width: 16rem; margin: 0; padding-inline-start: 1rem; border-inline-start: 2px solid var(--line); font-size: var(--step--1); line-height: 1.6; color: var(--muted); }
 .claim { margin: 0; padding-inline-start: 1.2rem; border-inline-start: 4px solid currentColor; max-width: 62ch; }
 .claim p { font-size: var(--step-1); margin-bottom: 0.4rem; }
 .claim cite { font-style: normal; font-size: var(--step--1); word-break: break-all; }
@@ -427,8 +435,6 @@ main > section { padding: clamp(3.5rem, 9vw, 8rem) var(--pad); }
 /* Footer --------------------------------------------------------------------------------------- */
 .foot { padding: 2.5rem var(--pad); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--step--1); }
 .foot p { margin: 0 0 0.4rem; }
-.motion-toggle { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 0.35rem 1rem; cursor: pointer; }
-.motion-toggle:hover { border-color: var(--accent); }
 
 /* Small screens ---------------------------------------------------------------------------------- */
 @media (max-width: 860px) {

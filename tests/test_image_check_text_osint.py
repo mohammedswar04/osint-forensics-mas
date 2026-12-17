@@ -320,6 +320,16 @@ def test_mangled_arabic_is_rejected_but_normal_punctuation_is_not() -> None:
         parse_model_json(_Out, '{"text": "ا„مʙ„"}')
 
 
+def test_arabic_without_spaces_is_rejected_but_normal_text_is_not() -> None:
+    from agents import spaceless_arabic
+
+    assert spaceless_arabic("يتناولالخبرانتقاداتوجهتهالنائبةنانسيميس")
+    assert not spaceless_arabic("يتناول الخبر انتقادات وجهتها النائبة نانسي ميس، فأسقيناكموه")
+    with pytest.raises(ValueError):
+        parse_model_json(_Out, '{"text": "انتقدتالنائبةنانسيميسفيمجلسالنوابفيوترمب."}')
+    assert parse_model_json(_Out, '{"text": "انتقدت النائبة نانسي ميس فيتو ترمب."}').text
+
+
 # Red team: grounded downgrades by rule (amendment 8) -------------------------------------
 
 

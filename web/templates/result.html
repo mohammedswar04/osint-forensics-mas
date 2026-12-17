@@ -15,6 +15,7 @@
   <div class="dials">
     <div class="dial"><b class="dial-num" data-count="{{ v.risk_pct }}">{{ v.risk_pct }}%</b><span>{{ t("نسبة الخطورة", "Risk score") }}</span></div>
     <div class="dial"><b class="dial-num" data-count="{{ v.confidence_pct }}">{{ v.confidence_pct }}%</b><span>{{ t("درجة الثقة في الحكم", "Confidence in the verdict") }}</span></div>
+    <p class="dials-note">{{ t("هذه النسب تقديرية وقد تكون خاطئة. يرجى قراءة التقرير كاملاً قبل الحكم.", "These figures are estimates and may be wrong. Please read the full report before you judge.") }}</p>
   </div>
   <blockquote class="claim" dir="auto">
     <p>{{ ctx.case.claim }}</p>
@@ -35,25 +36,6 @@
     </li>
     {% endfor %}
   </ol>
-</section>
-{% endif %}
-
-{% if m.risk and m.risk.present %}
-<section class="risk" aria-label="{{ t('كيف حُسبت نسبة الخطورة', 'How the risk score was computed') }}">
-  <h2 class="sec-title split">{{ t("كيف حُسبت نسبة الخطورة", "How the risk score was computed") | words }}</h2>
-  <p class="formula">{{ t("النسبة = ١٠٠ × مجموع (الوزن × الدرجة) ÷ مجموع أوزان المحاور المفحوصة", "Risk = 100 × Σ (weight × score) ÷ Σ weights of the checked axes") }}</p>
-  <div class="risk-rows">
-    {% for row in m.risk.rows %}
-    <div class="risk-row{% if not row.included %} out{% endif %}">
-      <span class="risk-title">{{ row.title | tr }}</span>
-      <span class="risk-weight">{{ t("الوزن", "Weight") }} {{ row.weight_pct }}%{% if row.included and row.effective_pct != row.weight_pct %} {{ "→" if lang == "en" else "←" }} {{ row.effective_pct }}%{% endif %}</span>
-      <span class="risk-track" aria-hidden="true"><span class="risk-fill" style="--w: {{ (row.score | float * 100) if row.included else 0 }}%"></span></span>
-      <b class="risk-contrib">{{ row.contribution }}</b>
-      <span class="risk-basis" dir="auto">{{ row.basis | tr }}</span>
-    </div>
-    {% endfor %}
-    <div class="risk-row total"><span class="risk-title">{{ t("المجموع", "Total") }}</span><b class="risk-contrib">{{ m.risk.total }}</b></div>
-  </div>
 </section>
 {% endif %}
 

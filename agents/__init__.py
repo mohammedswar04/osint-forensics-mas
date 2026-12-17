@@ -101,8 +101,17 @@ _GARBLED_ARABIC_RE = re.compile(
 )
 
 
+# A run of 25 or more Arabic letters with no space: the model dropped the spaces between
+# words ("يتناولالخبرانتقادات..." seen on 2026-12-17). Real Arabic words stay far shorter.
+_SPACELESS_ARABIC_RE = re.compile(r"[\u0621-\u064A\u064B-\u0652\u0670\u0640]{25,}")
+
+
 def garbled_arabic(text: str) -> bool:
     return bool(_GARBLED_ARABIC_RE.search(text or ""))
+
+
+def spaceless_arabic(text: str) -> bool:
+    return bool(_SPACELESS_ARABIC_RE.search(text or ""))
 
 
 def parse_model_json(model: Type[ModelT], answer: str) -> ModelT:
@@ -115,6 +124,11 @@ def parse_model_json(model: Type[ModelT], answer: str) -> ModelT:
         raise ValueError(
             "Arabic text in the answer is corrupted (letters replaced by symbols such as „ or ʙ). "
             "Write Arabic letters directly as UTF-8 characters, without \\u escapes."
+        )
+    if spaceless_arabic(result.model_dump_json()):
+        raise ValueError(
+            "Arabic text in the answer has no spaces between words. "
+            "Write normal Arabic sentences with a space between every two words."
         )
     return result
 

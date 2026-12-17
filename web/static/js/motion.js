@@ -7,9 +7,10 @@
 
   var root = document.documentElement;
   var body = document.body;
-  // Motion is on by default, whatever the system setting (the owner's choice, 2026-12-14);
-  // the footer button turns it off and the choice is kept in this browser.
-  var reduce = localStorage.getItem("motion") === "off";
+  // Motion is always on, whatever the system setting (the owner's choice, 2026-12-14; the
+  // footer switch was removed on 2026-12-17, so an old "off" choice is cleared).
+  localStorage.removeItem("motion");
+  var reduce = false;
   window.motionReduced = reduce;
   var motion = !!(window.gsap && window.ScrollTrigger) && !reduce;
   var pageTone = body.dataset.tone;
@@ -24,17 +25,6 @@
     if (tone && body.dataset.tone !== tone) body.dataset.tone = tone;
   }
   window.setPageTone = setTone;
-
-  var motionButton = document.querySelector(".motion-toggle");
-  if (motionButton) {
-    motionButton.hidden = false;
-    motionButton.setAttribute("aria-pressed", String(!reduce));
-    motionButton.textContent = window.UI ? (reduce ? window.UI.motion_on : window.UI.motion_off) : (reduce ? "تشغيل الحركة" : "إيقاف الحركة");
-    motionButton.addEventListener("click", function () {
-      localStorage.setItem("motion", reduce ? "on" : "off");
-      window.location.reload();
-    });
-  }
 
   /* Theme ---------------------------------------------------------------------------------- */
   var themeButton = document.querySelector(".theme");
@@ -166,7 +156,7 @@
       scrollTrigger: { trigger: list, start: "top 80%", once: true }
     });
   });
-  gsap.utils.toArray(".answer, .risk-row, .stages li, .facts li, .case-btn").forEach(function (el) {
+  gsap.utils.toArray(".answer, .risk-row, .facts li, .case-btn").forEach(function (el) {
     gsap.from(el, { opacity: 0, y: 36, duration: 0.8, ease: "power3.out", scrollTrigger: { trigger: el, start: "top 92%", once: true } });
   });
 
@@ -235,21 +225,21 @@
       });
     }
 
-    /* The pipeline slides sideways while the page scrolls down. In RTL the track overflows to
-       the left, so it moves right; in LTR (English) it moves left. */
-    var trackSign = document.documentElement.dir === "ltr" ? -1 : 1;
-    var track = document.querySelector(".track");
-    if (track) {
-      var distance = function () { return Math.max(0, track.scrollWidth - window.innerWidth); };
-      gsap.to(track, {
-        x: function () { return trackSign * distance(); }, ease: "none",
-        scrollTrigger: {
-          trigger: ".pipeline", start: "top top", end: function () { return "+=" + distance(); },
-          pin: true, scrub: 0.8, invalidateOnRefresh: true,
-          onEnter: function () { setTone("edited"); }, onEnterBack: function () { setTone("edited"); }
-        }
+    /* The pipeline: the stage cards are sticky (CSS) and pile up as the page scrolls down;
+       each card sinks back a little once the next one slides over it. */
+    var cards = gsap.utils.toArray(".stages li");
+    ScrollTrigger.create({
+      trigger: ".pipeline", start: "top 55%", end: "bottom 45%",
+      onEnter: function () { setTone("edited"); }, onEnterBack: function () { setTone("edited"); }
+    });
+    cards.forEach(function (card, i) {
+      var next = cards[i + 1];
+      if (!next) return;
+      gsap.to(card, {
+        scale: 0.94, filter: "brightness(0.75)", ease: "none", transformOrigin: "50% 0%",
+        scrollTrigger: { trigger: next, start: "top 85%", end: "top 30%", scrub: true }
       });
-    }
+    });
 
     /* The closing line drifts with the scroll. */
     gsap.fromTo(".marquee", { xPercent: -8 }, {
