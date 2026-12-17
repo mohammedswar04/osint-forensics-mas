@@ -42,8 +42,9 @@ Three problems shape the design:
    Missing metadata and recompression artifacts are not evidence of tampering. Fixed rules
    give such signals a weak or neutral weight, and a red team challenges the evidence behind
    the leading verdict before the decision is computed.
-3. **Cost and availability.** Only free cloud tiers are used, and every cloud call has a local
-   Ollama fallback so a live demo survives quota exhaustion or a network outage.
+3. **Cost and availability.** Only free cloud tiers are used: Gemini first, then OpenRouter's
+   free models, so a live demo survives one provider's quota exhaustion. (A local Ollama
+   fallback existed until 2026-12-17.)
 
 ## 2. Actors
 
@@ -293,7 +294,7 @@ a benchmark image by pHash, so the benchmark is never tuned on itself.
 ### 4.4 Operational metrics
 
 - Cache-hit latency (target < 0.2 s, no API calls).
-- Share of LLM calls served by each backend (cloud vs Ollama fallback).
+- Share of LLM calls served by each backend (Gemini vs OpenRouter).
 - Per-agent failure counts and reasons.
 
 ## 5. Phase plan

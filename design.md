@@ -6,7 +6,7 @@ describes the technical architecture as built (updated 2026-12-12).
 ## 1. Module map
 
 ```
-config.py                 Settings (from .env) + LLMRouter (cloud → Ollama fallback, court tier)
+config.py                 Settings (from .env) + LLMRouter (Gemini → OpenRouter, court tier)
 core/state.py             InvestigationState, Verdict enum, FinalVerdict, PIPELINE_VERSION
 core/ingestion.py         MediaIngestor: URL scraping, login-wall rejection, EXIF, clean copy
 core/cache_manager.py     ForensicCacheManager: ChromaDB + pHash + demo cases
@@ -397,19 +397,18 @@ invoke_with_fallback(prompt, image_path=None, tier="default")
    ├─ tier="court"       ─► Gemini gemini-3.5-flash (COURT_MODEL) ─► then the text chain below
    │
    ├─ image_path is None ─► Gemini gemini-3.5-flash-lite ─► OpenRouter free text models
-   │                         ─► Ollama qwen2.5:14b ─► Ollama llama3.1:8b
    │
    └─ image_path given   ─► Gemini gemini-3.5-flash-lite ─► OpenRouter free vision models
-                             ─► Ollama llama3.2-vision
 ```
 
 Each arrow is taken on any exception (API error, quota, rate limit, timeout, empty answer).
 
-- A cloud step is skipped when its key is missing or `FORCE_LOCAL_MODE=true`.
+- A step is skipped when its key is missing. With no key at all the call raises
+  `LLMUnavailableError` at once (there is no local fallback since 2026-12-17).
 - OpenRouter is reached through `langchain-openai` (`ChatOpenAI` with the OpenRouter base URL).
   The first configured model is the request's `model`; the others go in OpenRouter's `models`
   fallback list, so OpenRouter itself switches when a free model is rate-limited.
-- The image is sent as a base64 `data:` URL content block, which Gemini, OpenRouter and Ollama accept.
+- The image is sent as a base64 `data:` URL content block, which Gemini and OpenRouter accept.
 - Empty responses count as failures. `<think>…</think>` blocks from reasoning models are removed.
 - If every backend fails, `LLMUnavailableError` is raised; the calling agent catches it and
   returns `status="failed"`.
@@ -427,14 +426,9 @@ Each arrow is taken on any exception (API error, quota, rate limit, timeout, emp
 | `OPENROUTER_API_KEY`       | empty → OpenRouter skipped |
 | `OPENROUTER_TEXT_MODELS`   | `google/gemma-4-31b-it:free,nvidia/nemotron-3-ultra-550b-a55b:free,google/gemma-4-26b-a4b-it:free` |
 | `OPENROUTER_VISION_MODELS` | `google/gemma-4-31b-it:free,nvidia/nemotron-3.5-super-vl:free,google/gemma-4-26b-a4b-it:free` |
-| `OLLAMA_BASE_URL`          | `http://localhost:11434`  |
-| `FORCE_LOCAL_MODE`         | `false`                   |
 | `REASONING_MODEL`          | `gemini-3.5-flash-lite`   |
 | `COURT_MODEL`              | `gemini-3.5-flash`        |
 | `VISION_MODEL`             | `gemini-3.5-flash-lite`   |
-| `LOCAL_REASONING_MODEL`    | `qwen2.5:14b`             |
-| `LOCAL_REASONING_BACKUP_MODEL` | `llama3.1:8b`         |
-| `LOCAL_VISION_MODEL`       | `llama3.2-vision`         |
 | `LLM_TEMPERATURE`          | `0.0`                     |
 | `GEMINI_TEMPERATURE`       | unset (uses `LLM_TEMPERATURE`) |
 | `LLM_TIMEOUT_SECONDS`      | `90`                      |

@@ -5,8 +5,8 @@ never instantiate provider clients themselves.
 
 Routing (each step runs only if the previous one raised, timed out or answered empty):
     court  -> Gemini COURT_MODEL -> then the text chain below (tier name kept for .env compatibility)
-    text   -> Gemini -> OpenRouter (free models) -> Ollama qwen2.5:14b -> Ollama llama3.1:8b
-    vision -> Gemini -> OpenRouter (free vision models) -> Ollama llama3.2-vision
+    text   -> Gemini -> OpenRouter (free models)
+    vision -> Gemini -> OpenRouter (free vision models)
 
 The red team and the report writer reason over the whole evidence matrix, so they get a
 stronger model; every other step keeps the fast one. The verdict itself is computed by fixed
@@ -58,12 +58,6 @@ DEFAULT_OPENROUTER_VISION_MODELS = (
     "google/gemma-4-26b-a4b-it:free",
 )
 
-# Local Ollama fallbacks.
-DEFAULT_LOCAL_REASONING_MODEL = "qwen2.5:14b"
-DEFAULT_LOCAL_REASONING_BACKUP_MODEL = "llama3.1:8b"
-DEFAULT_LOCAL_VISION_MODEL = "llama3.2-vision"
-DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434"
-
 # 0 for reproducible thesis numbers; Gemini 3.x accepts it (checked 2026-12-12).
 DEFAULT_TEMPERATURE = 0.0
 DEFAULT_TIMEOUT_SECONDS = 90.0
@@ -91,18 +85,6 @@ def _env_list(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
     if not value:
         return default
     return tuple(item.strip() for item in value.split(",") if item.strip())
-
-
-def _env_bool(name: str, default: bool) -> bool:
-    value = os.getenv(name, "").strip().lower()
-    if not value:
-        return default
-    if value in {"1", "true", "yes", "on"}:
-        return True
-    if value in {"0", "false", "no", "off"}:
-        return False
-    logger.warning("Ignoring unrecognised boolean %s=%r; using %s", name, value, default)
-    return default
 
 
 def _env_float(name: str, default: float) -> float:
@@ -156,16 +138,11 @@ class Settings:
     gemini_api_key: str
     openrouter_api_key: str
     openrouter_base_url: str
-    ollama_base_url: str
-    force_local_mode: bool
     reasoning_model: str
     vision_model: str
     court_model: str
     openrouter_text_models: tuple[str, ...]
     openrouter_vision_models: tuple[str, ...]
-    local_reasoning_model: str
-    local_reasoning_backup_model: str
-    local_vision_model: str
     temperature: float
     gemini_temperature: Optional[float]
     request_timeout_s: float
@@ -184,18 +161,11 @@ class Settings:
             gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
             openrouter_api_key=os.getenv("OPENROUTER_API_KEY", "").strip(),
             openrouter_base_url=_env_str("OPENROUTER_BASE_URL", DEFAULT_OPENROUTER_BASE_URL),
-            ollama_base_url=_env_str("OLLAMA_BASE_URL", DEFAULT_OLLAMA_BASE_URL),
-            force_local_mode=_env_bool("FORCE_LOCAL_MODE", False),
             reasoning_model=_env_str("REASONING_MODEL", DEFAULT_REASONING_MODEL),
             vision_model=_env_str("VISION_MODEL", DEFAULT_VISION_MODEL),
             court_model=_env_str("COURT_MODEL", DEFAULT_COURT_MODEL),
             openrouter_text_models=_env_list("OPENROUTER_TEXT_MODELS", DEFAULT_OPENROUTER_TEXT_MODELS),
             openrouter_vision_models=_env_list("OPENROUTER_VISION_MODELS", DEFAULT_OPENROUTER_VISION_MODELS),
-            local_reasoning_model=_env_str("LOCAL_REASONING_MODEL", DEFAULT_LOCAL_REASONING_MODEL),
-            local_reasoning_backup_model=_env_str(
-                "LOCAL_REASONING_BACKUP_MODEL", DEFAULT_LOCAL_REASONING_BACKUP_MODEL
-            ),
-            local_vision_model=_env_str("LOCAL_VISION_MODEL", DEFAULT_LOCAL_VISION_MODEL),
             temperature=_env_float("LLM_TEMPERATURE", DEFAULT_TEMPERATURE),
             gemini_temperature=_env_optional_float("GEMINI_TEMPERATURE"),
             request_timeout_s=_env_float("LLM_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS),
@@ -216,22 +186,22 @@ class Settings:
 
     @property
     def use_gemini(self) -> bool:
-        return bool(self.gemini_api_key) and not self.force_local_mode
+        return bool(self.gemini_api_key)
 
     @property
     def use_openrouter(self) -> bool:
-        return bool(self.openrouter_api_key) and not self.force_local_mode
+        return bool(self.openrouter_api_key)
 
 
 class LLMUnavailableError(RuntimeError):
-    """Raised when every cloud model and every local fallback failed."""
+    """Raised when every configured model failed (or none is configured)."""
 
 
 Backend = tuple[str, BaseChatModel]
 
 
 class LLMRouter:
-    """Routes text and vision calls through free cloud tiers with a local Ollama fallback."""
+    """Routes text and vision calls through free cloud tiers: Gemini, then OpenRouter."""
 
     def __init__(self, settings: Optional[Settings] = None) -> None:
         self.settings = settings or get_settings()
@@ -268,17 +238,6 @@ class LLMRouter:
             default_headers={"X-Title": "OSINT Forensics MAS"},
         )
 
-    def _ollama(self, model: str) -> BaseChatModel:
-        from langchain_ollama import ChatOllama
-
-        s = self.settings
-        return ChatOllama(
-            model=model,
-            base_url=s.ollama_base_url,
-            temperature=s.temperature,
-            client_kwargs={"timeout": s.request_timeout_s},
-        )
-
     def cloud_reasoning_backends(self) -> list[Backend]:
         s = self.settings
         backends: list[Backend] = []
@@ -299,23 +258,11 @@ class LLMRouter:
             backends.append((label, self._openrouter(s.openrouter_vision_models)))
         return backends
 
-    def get_local_reasoning_llms(self) -> list[Backend]:
-        """Local text models in fallback order, each paired with a label for logging."""
-        s = self.settings
-        return [
-            (f"ollama:{s.local_reasoning_model}", self._ollama(s.local_reasoning_model)),
-            (f"ollama:{s.local_reasoning_backup_model}", self._ollama(s.local_reasoning_backup_model)),
-        ]
-
-    def get_local_vision_llm(self) -> BaseChatModel:
-        return self._ollama(self.settings.local_vision_model)
-
     def _chain(self, vision: bool, tier: Tier = "default") -> list[Backend]:
         s = self.settings
         if vision:
-            local: list[Backend] = [(f"ollama:{s.local_vision_model}", self.get_local_vision_llm())]
-            return self.cloud_vision_backends() + local
-        chain = self.cloud_reasoning_backends() + self.get_local_reasoning_llms()
+            return self.cloud_vision_backends()
+        chain = self.cloud_reasoning_backends()
         if tier == "court" and s.use_gemini and s.court_model and s.court_model != s.reasoning_model:
             # If the stronger model is rate-limited, the call still runs on the usual chain.
             chain.insert(0, (f"gemini:{s.court_model}", self._gemini(s.court_model)))
@@ -379,14 +326,12 @@ class LLMRouter:
     def json_mode_kwargs(label: str) -> dict[str, str]:
         """Per-call options that make a backend answer with valid JSON, where it supports that.
 
-        Gemini sometimes broke escapes inside Arabic JSON (2026-12-15); its JSON mode and
-        Ollama's ``format="json"`` return well-formed JSON. OpenRouter's free models do not all
-        support ``response_format``, so they get the prompt-only instruction as before.
+        Gemini sometimes broke escapes inside Arabic JSON (2026-12-15); its JSON mode returns
+        well-formed JSON. OpenRouter's free models do not all support ``response_format``, so
+        they get the prompt-only instruction as before.
         """
         if label.startswith("gemini:"):
             return {"response_mime_type": "application/json"}
-        if label.startswith("ollama:"):
-            return {"format": "json"}
         return {}
 
     def invoke_with_fallback(
@@ -397,7 +342,7 @@ class LLMRouter:
         ``tier="court"`` puts the stronger court model first (text calls only).
         ``json_mode=True`` asks backends that support it for a JSON-only answer.
 
-        Backends are tried in order: Gemini, OpenRouter, then local Ollama. Any exception
+        Backends are tried in order: Gemini, then OpenRouter. Any exception
         (API error, quota, rate limit, timeout, empty answer) is logged as a warning and the
         same request goes to the next backend. Raises :class:`LLMUnavailableError` only when
         every backend failed; callers turn that into a ``status="failed"`` report.
@@ -411,6 +356,8 @@ class LLMRouter:
 
         message = self._build_message(prompt, image_path)
         chain = self._chain(vision=image_path is not None, tier=tier)
+        if not chain:
+            raise LLMUnavailableError("No LLM is configured: set GEMINI_API_KEY or OPENROUTER_API_KEY")
         failures: list[str] = []
         for position, (label, model) in enumerate(chain):
             try:

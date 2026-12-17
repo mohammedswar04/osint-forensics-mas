@@ -5,8 +5,32 @@
 
 @property --accent { syntax: "<color>"; inherits: true; initial-value: #7b93ff; }
 
+/* Headings use Thmanyah Serif Display ("خط ثمانية للعناوين"). Its files are local only (licence:
+   no hosting), so where they are missing the headings fall back to Reem Kufi. The swash letters
+   (swsh) stay off: the guide allows them only sparingly, never in two neighbouring words. */
+@font-face {
+  font-family: "Thmanyah Serif Display";
+  src: local("thmanyah serif display"), url("../fonts/thmanyah/thmanyahserifdisplay-Regular.woff2") format("woff2");
+  font-weight: 400; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: "Thmanyah Serif Display";
+  src: local("thmanyah serif display Medium"), url("../fonts/thmanyah/thmanyahserifdisplay-Medium.woff2") format("woff2");
+  font-weight: 500; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: "Thmanyah Serif Display";
+  src: local("thmanyah serif display Bold"), url("../fonts/thmanyah/thmanyahserifdisplay-Bold.woff2") format("woff2");
+  font-weight: 700; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: "Thmanyah Serif Display";
+  src: local("thmanyah serif display Black"), url("../fonts/thmanyah/thmanyahserifdisplay-Black.woff2") format("woff2");
+  font-weight: 900; font-style: normal; font-display: swap;
+}
+
 :root {
-  --font-display: "Reem Kufi", "IBM Plex Sans Arabic", Tahoma, sans-serif;
+  --font-display: "Thmanyah Serif Display", "Reem Kufi", "IBM Plex Sans Arabic", Tahoma, sans-serif;
   --font-body: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif;
   --step--1: 0.875rem;
   --step-0: 1.0625rem;
