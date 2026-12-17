@@ -137,8 +137,13 @@
     {% if st.reports %}
     <ul class="sources">
       {% for r in st.reports %}
-      <li><a href="{{ r.url | safe_url }}" target="_blank" rel="noopener noreferrer" dir="auto">{{ r.title }}</a>
-        <span>{% if lang == "en" %}{{ r.outlet or "—" }}, dated <bdi>{{ r.date or unknown }}</bdi>. AllSides rating: {{ r.bias_ar | tr }}.{% if r.owner %} Owner (Wikidata): {{ r.owner.name_en }}.{% endif %}{% else %}{{ r.outlet or "—" }}، بتاريخ <bdi>{{ r.date or unknown }}</bdi>. تصنيف AllSides: {{ r.bias_ar }}.{% if r.owner %} المالك (Wikidata): {{ r.owner.name_ar }}.{% endif %}{% endif %}</span></li>
+      <li><a class="src-title" href="{{ r.url | safe_url }}" target="_blank" rel="noopener noreferrer" dir="auto">{{ r.title }}</a>
+        <p class="src-meta">
+          <span class="src-outlet"><bdi>{{ r.outlet or "—" }}</bdi></span>
+          <span><span class="k">{{ t("التاريخ", "Date") }}</span> <bdi dir="ltr">{{ r.date or unknown }}</bdi></span>
+          <span><span class="k">{{ t("تصنيف AllSides", "AllSides rating") }}</span> {{ r.bias_ar | tr }}</span>
+          {% if r.owner %}<span class="src-owner"><span class="k">{{ t("المالك (Wikidata)", "Owner (Wikidata)") }}</span> <bdi>{{ r.owner.name_en if lang == "en" else r.owner.name_ar }}</bdi></span>{% endif %}
+        </p></li>
       {% endfor %}
     </ul>
     {% else %}<p>{{ t("لم يُعثر على تقرير آخر يروي القصة نفسها. هذا قيد على البحث، لا دليل على كذب الخبر.", "No other report telling the same story was found. That is a limit of the search, not evidence that the post is false.") }}</p>{% endif %}
@@ -152,8 +157,11 @@
     {% if o.sources %}
     <ul class="sources">
       {% for s in o.sources %}
-      <li><a href="{{ s.url | safe_url }}" target="_blank" rel="noopener noreferrer" dir="auto">{{ s.title or s.url }}</a>
-        <span>{{ t("أقدم تاريخ:", "Earliest date:") }} <bdi>{{ s.date or "—" }}</bdi>. {{ t("القصة:", "Story:") }} {{ (s.story_ar | tr) or t("غير محدد", "not determined") }}.</span>
+      <li><a class="src-title" href="{{ s.url | safe_url }}" target="_blank" rel="noopener noreferrer" dir="auto">{{ s.title or s.url }}</a>
+        <p class="src-meta">
+          <span><span class="k">{{ t("أقدم تاريخ", "Earliest date") }}</span> <bdi dir="ltr">{{ s.date or "—" }}</bdi></span>
+          <span><span class="k">{{ t("القصة", "Story") }}</span> {{ (s.story_ar | tr) or t("غير محدد", "not determined") }}</span>
+        </p>
         {% if s.story_reason %}<small dir="auto">{{ s.story_reason }}</small>{% endif %}</li>
       {% endfor %}
     </ul>
