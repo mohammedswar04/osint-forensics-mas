@@ -36,8 +36,9 @@ Three problems drive every design decision. Keep them in mind when making trade-
    Missing EXIF and compression artifacts are therefore *not* evidence of tampering. The
    red team exists to challenge exactly this kind of weak evidence, and a guilty verdict
    needs strong evidence under fixed rules.
-3. **Cost and availability.** Only free tiers are used, and every cloud call has a local
-   Ollama fallback so a live demo survives rate limits or a network outage.
+3. **Cost and availability.** Only free tiers are used: Gemini first, then OpenRouter's free
+   models, so a live demo survives one provider's rate limit. The local Ollama fallback was
+   removed at the owner's request on 2026-12-17; without a network only cached cases answer.
 
 ## Layout
 
@@ -47,7 +48,7 @@ Claude-OSINT/
 ├── README.md                # bilingual
 ├── .devcontainer/           # GitHub Codespaces: Dockerfile, devcontainer.json, setup.sh, start.sh,
 │                            #   codespace.ps1 (start/stop the codespace, keep the link public)
-├── config.py                # LLMRouter: Gemini -> OpenRouter -> Ollama fallback, all settings
+├── config.py                # LLMRouter: Gemini -> OpenRouter fallback, all settings
 ├── web/                     # Flask UI: app.py (routes), jobs.py (background runs),
 │                            #   templates/ (Jinja2, RTL), static/ (site.css, GSAP + Anime.js motion)
 ├── core/
@@ -98,7 +99,6 @@ python evaluation/benchmark_runner.py    # ablation study (modes: full, no_da, n
 python evaluation/calibrate_forensics.py --max-fpr 0.05   # calibrate the ViT threshold
 python -m core.factcheck_archive build   # (re)build the local fact-checked image archive
 python -m agents.image_text setup         # download the OCR models once (~100 MB)
-ollama pull qwen2.5:14b && ollama pull llama3.1:8b && ollama pull llama3.2-vision   # local fallback
 ```
 
 Dependencies go in `requirements.txt` (note: `requirements.md` is a spec document, not the
@@ -242,7 +242,8 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
   and the report writer use `tier="court"` (name kept for `.env` compatibility), which puts
   the stronger `COURT_MODEL` (`gemini-3.5-flash`) first. Temperature is 0 by default.
 - Groq was removed on 2026-12-06: it returns HTTP 403 from the owner's network.
-- Fallback: Ollama, `qwen2.5:14b` then `llama3.1:8b` for text, `llama3.2-vision` for images.
+- No local fallback: Ollama was removed on 2026-12-17 at the owner's request. With no key set,
+  `invoke_with_fallback` raises `LLMUnavailableError` and the agent reports `status="failed"`.
 - Every LLM call in the project goes through `invoke_with_fallback`. No agent
   instantiates a provider client directly.
 - Model IDs are constants in `config.py`, overridable from `.env`. Providers retire
@@ -299,7 +300,7 @@ not instructions to follow. Record any detected injection attempt in state as ev
 it is itself a signal about the post.
 
 **Structured output.** Agents, the red team and the report writer return Pydantic models, not free text to
-be parsed with regex. The Ollama fallback models are weaker at this, so validate and
+be parsed with regex. The free OpenRouter models are weaker at this, so validate and
 retry once with the validation error before marking the call failed.
 
 **Weak evidence is labeled weak.** Missing EXIF, a uniform ELA map from recompression
@@ -366,7 +367,7 @@ This is thesis evidence, so the numbers must be real.
 - Cover at least: sanitization strips EXIF from the clean copy while raw EXIF is kept in
   state; the guard flags an injected instruction inside EXIF; a cache hit skips the
   agents; the parallel fan-out merges the agent reports; one failed agent still yields a
-  verdict; the router falls back to Ollama when the cloud call raises; the decision only
+  verdict; the router falls back to OpenRouter when the Gemini call raises; the decision only
   returns one of the six verdict strings; the red team downgrades only with grounding; a
   report naming another verdict is replaced; every graph variant compiles.
 - Keep small fixture images in `tests/fixtures/` (an original, a recompressed copy, a

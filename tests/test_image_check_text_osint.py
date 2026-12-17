@@ -231,7 +231,6 @@ def test_parse_model_json_repairs_mixed_and_truncated_unicode_escapes() -> None:
 
 def test_json_mode_kwargs_per_provider() -> None:
     assert LLMRouter.json_mode_kwargs("gemini:gemini-3.5-flash") == {"response_mime_type": "application/json"}
-    assert LLMRouter.json_mode_kwargs("ollama:qwen2.5:14b") == {"format": "json"}
     assert LLMRouter.json_mode_kwargs("openrouter:x") == {}
 
 

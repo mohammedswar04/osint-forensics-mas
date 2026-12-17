@@ -5,14 +5,13 @@
 # After installing, download the Playwright browser once:
 #   playwright install chromium
 
-# Orchestration and LLM routing: Gemini -> OpenRouter -> Ollama.
+# Orchestration and LLM routing: Gemini -> OpenRouter.
 # langchain-openai 1.8.0 is the newest release compatible with langchain-core 1.8.1;
 # it talks to OpenRouter's OpenAI-compatible API.
 langgraph==1.2.22
 langchain-core==1.8.1
 langchain-google-genai==4.5.0
 langchain-openai==1.8.0
-langchain-ollama==1.1.0
 
 # Cache: vector store and multilingual claim embeddings (pulls in PyTorch)
 chromadb==1.5.9
