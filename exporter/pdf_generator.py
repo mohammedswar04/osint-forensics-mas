@@ -2,8 +2,8 @@
 
 :func:`build_report_context` turns an ``InvestigationState`` into the template variables.
 It reads both report layouts in use: the Phase 2 agents (``earliest_date``, ``ai_detection``)
-and the seeded Phase 1 demo cases (``earliest_appearance``, ``ai_classifier``). The Streamlit
-dashboard uses the same view-model, so the UI and the PDF never disagree.
+and the seeded Phase 1 demo cases (``earliest_appearance``, ``ai_classifier``). The Flask
+result page uses the same view-model, so the UI and the PDF never disagree.
 
 When WeasyPrint's system libraries (Pango/GTK) are missing, :func:`generate_pdf_report`
 returns a self-contained UTF-8 HTML report instead of raising, so the download button keeps

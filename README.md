@@ -49,7 +49,7 @@ A multi-agent system (graduation thesis) that verifies the provenance of a news 
 gh codespace list                                         # اسم الـ Codespace وحالته
 gh codespace stop -c <name>                               # إيقاف (يوقف احتساب الوقت)
 gh codespace ssh -c <name> -- true                        # تشغيل: يوقظه ويُطلق التطبيق تلقائياً
-gh codespace ssh -c <name> -- tail -f /tmp/streamlit.log  # سجل التطبيق
+gh codespace ssh -c <name> -- tail -f /tmp/app.log        # سجل التطبيق
 gh codespace ports visibility 8501:public -c <name>       # جعل رابط التطبيق عاماً
 gh codespace ports -c <name>                              # عرض رابط التطبيق
 ```
@@ -66,8 +66,7 @@ pip install -r requirements.txt
 playwright install chromium
 python -m agents.image_text setup   # نماذج قراءة النص في الصورة (~100 MB) مرة واحدة
 copy .env.example .env          # then put your own keys in .env
-python -m web.app              # الواجهة الجديدة (Flask) على http://127.0.0.1:8600
-streamlit run app.py           # الواجهة القديمة (Streamlit) ما زالت متاحة
+python -m web.app              # الواجهة (Flask) على http://127.0.0.1:8600
 ```
 
 ### المفاتيح · Keys (`.env`)

@@ -49,7 +49,6 @@ Claude-OSINT/
 ├── .devcontainer/           # GitHub Codespaces: Dockerfile, devcontainer.json, setup.sh, start.sh,
 │                            #   codespace.ps1 (start/stop the codespace, keep the link public)
 ├── config.py                # LLMRouter: Gemini -> OpenRouter -> Ollama fallback, all settings
-├── app.py                   # Streamlit UI (RTL, live Graphviz); kept as the fallback UI
 ├── web/                     # Flask UI: app.py (routes), jobs.py (background runs),
 │                            #   templates/ (Jinja2, RTL), static/ (site.css, GSAP + Anime.js motion)
 ├── core/
@@ -95,7 +94,6 @@ Runtime folders, all git-ignored: `.venv/`, `chroma_storage/`, `temp_workspace/`
 ```bash
 pip install -r requirements.txt
 python -m web.app                        # Flask UI on 127.0.0.1:8600 (WEB_PORT, WEB_HOST)
-streamlit run app.py                     # Streamlit UI (fallback)
 pytest -q                                # tests (must pass offline, see Testing)
 python evaluation/benchmark_runner.py    # ablation study (modes: full, no_da, no_context)
 python evaluation/calibrate_forensics.py --max-fpr 0.05   # calibrate the ViT threshold
@@ -126,7 +124,7 @@ To deploy a code change to the codespace: push to `main`, then in the codespace
 them with the CPU index as `setup.sh` does (`--extra-index-url https://download.pytorch.org/whl/cpu`).
 On the codespace torchvision is removed (no CPU build matches torch 2.15; a mismatched one
 breaks transformers), so OCR is unavailable there. `start.sh` runs the Flask UI on
-port 8501 (log `/tmp/app.log`); `APP_UI=streamlit` runs the Streamlit UI instead. Behind the
+port 8501 (log `/tmp/app.log`). Behind the
 Codespaces proxy every visitor connects from 127.0.0.1, so admin access refuses requests with
 proxy headers unless `ADMIN_CODE` is set and entered.
 
@@ -152,7 +150,7 @@ proxy headers unless `ADMIN_CODE` is set and entered.
   the owner, and Claude only uses the resulting logins.
 - Codespaces quirks already handled in `.devcontainer/`: the devcontainers Python image's Yarn
   apt source has an expired key (removed in its Dockerfile); `numpy==2.5.5` needs Python 3.12+;
-  Playwright is installed as the normal user; `pkill` is anchored (`^python -m streamlit`) so
+  Playwright is installed as the normal user; `pkill` is anchored (`^python -m web\.app`) so
   it does not kill the calling shell; the app is started with `setsid`.
 
 ## Pipeline
@@ -253,14 +251,12 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
   one needs replacing rather than silently swapping it.
 
 **Stage 4 — UI, report, evaluation**
-- `app.py`: a Graphviz diagram whose nodes turn blue while running and green when done
-  (drive it from `graph.stream()` events), and four tabs: original vs ELA, AI-probability
-  gauge, historical source links, claim check, and the evidence matrix (items × hypotheses,
-  red-team challenges, rule outcome). A button exports the Arabic PDF report.
-- `web/` (Flask, added 2026-12-14 at the owner's request; Streamlit stays as a fallback):
+- `web/` (Flask, added 2026-12-14 at the owner's request; the old Streamlit `app.py` was
+  removed on 2026-12-17 at the owner's request, so Flask is the only UI):
   home, investigate, live progress (polls `/api/jobs/<id>`), result, method pages. Runs are
   background threads held in memory (`web/jobs.py`), so a server restart loses running
-  jobs; finished verdicts are still in the cache. Both UIs read `build_report_context`.
+  jobs; finished verdicts are still in the cache. The result page and the PDF both read
+  `build_report_context`.
   Two themes behind a toggle (night newsroom / bold light editorial), page colour per
   page and per verdict, GSAP + ScrollTrigger for scroll motion and page transitions,
   Anime.js for small loops. Libraries and fonts load from CDNs (needs internet).
@@ -388,7 +384,7 @@ Still to do:
   once and report its numbers as they come out.
 - The two demo safe-mode cases in `core/cache_manager.py` are hand-written fixtures from the
   old court design (no evidence matrix; the UI shows a "legacy" note). In the Flask UI they
-  give way to real runs the owner saves from `/admin`; the Streamlit UI still shows them.
+  give way to real runs the owner saves from `/admin`.
 - WeasyPrint needs GTK on Windows; without it the report is exported as HTML.
 
 Known facts and limits:

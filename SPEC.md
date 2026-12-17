@@ -300,7 +300,7 @@ a benchmark image by pHash, so the benchmark is never tuned on itself.
 | 4     | `agents/osint_agent.py`, `agents/geochrono_agent.py` (removed 2026-12-14)    |
 | 5     | `agents/court_agents.py`, `core/graph.py` (replaced in phase 11)             |
 | 6     | `tests/test_pipeline.py` end to end with mocks                               |
-| 7     | `app.py`, `exporter/`                                                        |
+| 7     | `app.py` (Streamlit UI, removed 2026-12-17; `web/` replaces it), `exporter/` |
 | 8     | `evaluation/benchmark_runner.py`                                             |
 | 9     | Specs updated to match what was built                                        |
 | 10    | Login-wall rejection, routing under uncertainty, claim agent, reverse image search, court model and temperature 0, classifier calibration |

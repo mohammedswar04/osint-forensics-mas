@@ -34,6 +34,5 @@ RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTr
 COPY --chown=user . .
 
 EXPOSE 7860
-CMD ["python", "-m", "streamlit", "run", "app.py", \
-     "--server.port", "7860", "--server.address", "0.0.0.0", "--server.headless", "true", \
-     "--theme.base", "dark", "--browser.gatherUsageStats", "false"]
+ENV WEB_HOST=0.0.0.0 WEB_PORT=7860
+CMD ["python", "-m", "web.app"]

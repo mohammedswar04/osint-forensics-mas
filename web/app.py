@@ -3,9 +3,9 @@
 Run with:  python -m web.app   (port from WEB_PORT, default 8600)
 
 Pages: home (what the system checks), investigate (input form), a live progress page per
-job, the result page, and the method page (the risk formula and its weights). The
-Streamlit app (app.py) stays available as a fallback; both use the same pipeline and the
-same view-model (``exporter.pdf_generator.build_report_context``).
+job, the result page, the method page (the risk formula and its weights) and the admin
+dashboard. The result page and the PDF report share one view-model
+(``exporter.pdf_generator.build_report_context``).
 """
 
 from __future__ import annotations
