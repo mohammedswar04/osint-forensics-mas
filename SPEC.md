@@ -178,6 +178,12 @@ date (with their AllSides rating), and when the post's own link first appeared. 
   one step; the publishing outlet's bias is one axis of the risk score. Bias never decides a
   verdict. AllSides covers mostly US outlets on a US left/right axis, so most Arabic outlets
   are unrated and no rating is invented.
+- **Outlet ownership.** Wikidata owners (P127/P749, CC0) of 22 well-known Arabic and
+  international news sites, reviewed by the owner (`core/data/media_ownership.json`,
+  `core/media_ownership.py`). Outlets with the same owner count as one independent source in
+  OSINT on the text. The report names the publishing outlet's owner and adds a
+  conflict-of-interest note when a state or party owner is named in the post. Ownership is not
+  a bias rating and never changes the verdict or the risk score (`EVIDENCE_RULES.md`, amendment 9).
 
 ### 3.4 Stage 2 — evidence matrix (Analysis of Competing Hypotheses)
 

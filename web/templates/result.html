@@ -151,11 +151,12 @@
       <div><b>{{ st.coverage_count }}</b><span>{% if lang == "en" %}independent outlets published it within {{ st.coverage_window }} days of {{ st.compared_to or "the post's date" }}{% else %}جهات مستقلة نشرتها خلال {{ st.coverage_window }} أيام من {{ st.compared_to or "تاريخ المنشور" }}{% endif %}</span></div>
       <div><b dir="ltr">{{ st.link_first_seen or ("—" if not st.link_present else unknown) }}</b><span>{{ t("أول ظهور لرابط المنشور", "First appearance of the post's link") }}{% if st.link_earlier %} ({{ t("قبل التاريخ المزعوم", "before the claimed date") }}){% endif %}</span></div>
     </div>
+    {% if st.merged_same_owner %}<p class="note">{{ t("الجهات التي لها المالك نفسه (بحسب Wikidata) عُدّت جهة واحدة:", "Outlets with the same owner (per Wikidata) were counted as one:") }} <span dir="auto">{{ st.merged_same_owner | join("؛ ") }}</span></p>{% endif %}
     {% if st.reports %}
     <ul class="sources">
       {% for r in st.reports %}
       <li><a href="{{ r.url | safe_url }}" target="_blank" rel="noopener noreferrer" dir="auto">{{ r.title }}</a>
-        <span>{% if lang == "en" %}{{ r.outlet or "—" }}, dated <bdi>{{ r.date or unknown }}</bdi>. AllSides rating: {{ r.bias_ar | tr }}.{% else %}{{ r.outlet or "—" }}، بتاريخ <bdi>{{ r.date or unknown }}</bdi>. تصنيف AllSides: {{ r.bias_ar }}.{% endif %}</span></li>
+        <span>{% if lang == "en" %}{{ r.outlet or "—" }}, dated <bdi>{{ r.date or unknown }}</bdi>. AllSides rating: {{ r.bias_ar | tr }}.{% if r.owner %} Owner (Wikidata): {{ r.owner.name_en }}.{% endif %}{% else %}{{ r.outlet or "—" }}، بتاريخ <bdi>{{ r.date or unknown }}</bdi>. تصنيف AllSides: {{ r.bias_ar }}.{% if r.owner %} المالك (Wikidata): {{ r.owner.name_ar }}.{% endif %}{% endif %}</span></li>
       {% endfor %}
     </ul>
     {% else %}<p>{{ t("لم يُعثر على تقرير آخر يروي القصة نفسها. هذا قيد على البحث، لا دليل على كذب الخبر.", "No other report telling the same story was found. That is a limit of the search, not evidence that the post is false.") }}</p>{% endif %}
@@ -197,6 +198,11 @@
     </ul>
     {% elif cl.status == "skipped" %}<p>{{ t("لم يُشغَّل التحقق من النص:", "The text check did not run:") }} {{ cl.skip_reason | tr }}</p>
     {% else %}<p>{{ t("لم يُسجَّل تحقق من النص لهذه القضية.", "No text check was recorded for this case.") }}</p>{% endif %}
+    {% set ow = m.source_owner %}
+    {% if ow and ow.known %}
+    <p class="note">{% if lang == "en" %}Owner of the publishing outlet ({{ ow.outlet_en }}), per Wikidata: {{ ow.owner_en }}{% if ow.kind_en %}, {{ ow.kind_en }}{% endif %}{% if ow.country_en %}, {{ ow.country_en }}{% endif %}{% if ow.owned_by_en %}, owned by {{ ow.owned_by_en }}{% endif %}.{% if ow.note_en %} {{ ow.note_en }}{% endif %} Ownership is context only and does not enter the verdict or the risk score.{% else %}مالك الجهة الناشرة ({{ ow.outlet_ar }}) بحسب Wikidata: {{ ow.owner_ar }}{% if ow.kind_ar %}، {{ ow.kind_ar }}{% endif %}{% if ow.country_ar %}، {{ ow.country_ar }}{% endif %}{% if ow.owned_by_ar %}، ويملكها {{ ow.owned_by_ar }}{% endif %}.{% if ow.note_ar %} {{ ow.note_ar }}{% endif %} الملكية معلومة سياقية لا تدخل في الحكم ولا في نسبة الخطورة.{% endif %}</p>
+    {% if ow.conflict %}<p class="note"><b>{{ t(ow.conflict_ar, ow.conflict_en) }}</b></p>{% endif %}
+    {% endif %}
   </div>
 </section>
 

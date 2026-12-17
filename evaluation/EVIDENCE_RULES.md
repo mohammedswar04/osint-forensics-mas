@@ -220,3 +220,17 @@ Every change is listed with its date and whether any benchmark result had been s
      leading items and writes the explanation, and a fixed Arabic text is used when it does not.
      Items without a grounding item are never downgraded. Without the red team (ablation) no
      item is downgraded, as before.
+  9. **Outlet ownership from Wikidata (2026-12-17, benchmark results not seen).** The owner
+     reviewed Wikidata ownership data (P127 owned by, P749 parent organization; CC0) for 51
+     well-known Arabic news sites before it was added; 22 outlets with a recorded owner are in
+     `core/data/media_ownership.json`, the rest have no known owner and none is invented.
+     (a) "Independent outlets" in OSINT on the text (`story_earlier`, `coverage_broad`, amendment
+     6) are now counted by owner: outlets with the same owner count once (for example Asharq
+     Al-Awsat and Asharq News, both Saudi Research and Media Group; Al Bayan and Emarat Al Youm,
+     both Dubai Media), and a sister outlet of the post's own outlet is not independent
+     coverage. Outlets without a known owner are counted by registered domain, as before.
+     (b) The report names the owner of the outlet that published the post, and adds a
+     conflict-of-interest note when Wikidata records the owner (or the outlet) as a government
+     body, state-owned or owned by a state fund, or a political party, and the post names that
+     same party. Ownership is context only: it is not a bias rating, never changes an item's
+     strength or stance, the verdict or the risk score. (PIPELINE_VERSION 11.)

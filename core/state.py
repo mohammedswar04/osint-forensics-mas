@@ -50,7 +50,8 @@ VERDICT_VALUES: tuple[str, ...] = tuple(v.value for v in Verdict)
 # 9 = updated pages (galleries, roundups) no longer date an image in OSINT (2026-12-14).
 # 10 = image check on request, OSINT on the text without it, OSINT split into parallel
 #      sub-agents, Gemini JSON mode for structured calls (2026-12-15).
-PIPELINE_VERSION = "10"
+# 11 = independent outlets counted by owner (Wikidata ownership), owner shown in the report (2026-12-17).
+PIPELINE_VERSION = "11"
 
 
 class FinalVerdict(TypedDict):

@@ -59,8 +59,10 @@ Claude-OSINT/
 │   ├── image_match.py       # ORB keypoint confirmation of cropped/mirrored copies
 │   ├── text_facts.py        # facts-only reading: filler/clickbait removal, post_facts()
 │   ├── media_bias.py        # AllSides outlet bias lookup by domain or name
+│   ├── media_ownership.py   # Wikidata outlet owners: same-owner outlets count once, conflict note
 │   ├── risk.py              # fixed weighted risk formula and its breakdown
-│   ├── data/                # allsides_ratings.csv (CC BY-NC 4.0) + ALLSIDES_NOTICE.md
+│   ├── data/                # allsides_ratings.csv (CC BY-NC 4.0) + ALLSIDES_NOTICE.md,
+│   │                        #   media_ownership.json (Wikidata owners, CC0, reviewed 2026-12-17)
 │   └── graph.py             # cache -> situation analysis -> fan-out -> red team -> decision -> report
 ├── agents/
 │   ├── __init__.py          # invoke_structured, JSON repair, wrap_untrusted, detect_injection, http_get
@@ -226,6 +228,10 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
   `round(100 × Σ wᵢ·sᵢ / Σ wᵢ)` over text truth 0.40, image AI/edited 0.25, image belongs to
   the post 0.25 and publishing outlet's AllSides bias 0.10; an unchecked axis is left out and
   the weights renormalised. The breakdown is shown in the UI and the report.
+- Outlet ownership (`core/media_ownership.py`, added 2026-12-17, PIPELINE_VERSION 11) is context,
+  not bias: outlets with the same Wikidata owner count as one independent source in OSINT on the
+  text, and the report names the publishing outlet's owner, with a conflict-of-interest note when
+  a state or party owner is named in the post. It never changes the verdict or the risk score.
 - Outlet bias never decides a verdict: it is one risk axis, and a text item whose citing
   sources are all rated Left or Right is downgraded one step. Outlets not in AllSides are
   unrated (most Arabic outlets); never invent a rating.

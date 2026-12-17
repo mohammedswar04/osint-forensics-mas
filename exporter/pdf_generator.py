@@ -245,6 +245,7 @@ def _story_context(report: Mapping[str, Any]) -> Dict[str, Any]:
             "outlet": r.get("outlet") or "",
             "date": _date_text(r.get("date")),
             "bias_ar": bias.get("rating_ar") if bias.get("rated") else "غير مصنّفة",
+            "owner": _as_dict(r.get("owner")),
         }
 
     reports = [e for e in (entry(_as_dict(r)) for r in report.get("same_story_reports") or []) if e]
@@ -259,6 +260,7 @@ def _story_context(report: Mapping[str, Any]) -> Dict[str, Any]:
         "earlier_count": len(report.get("earlier_reports") or []),
         "coverage_count": int(coverage.get("count") or 0),
         "coverage_window": int(coverage.get("window_days") or 7),
+        "merged_same_owner": [str(m) for m in coverage.get("merged_same_owner") or []],
         "link_present": bool(link.get("present")),
         "link_first_seen": _date_text(link.get("first_seen")),
         "link_wayback_url": _safe_url(wayback.get("snapshot_url")),
@@ -471,6 +473,7 @@ def _matrix_context(state: Mapping[str, Any]) -> Dict[str, Any]:
         "questions": _questions_context(decision),
         "risk": _risk_context(decision),
         "source_bias": _as_dict(decision.get("source_bias")),
+        "source_owner": _as_dict(decision.get("source_owner")),
         "hypotheses_ar": [verdict_label_ar(h) for h in MATRIX_HYPOTHESES],
         "rows": rows,
         "scores": [scores.get(h, 0) for h in MATRIX_HYPOTHESES],

@@ -1,0 +1,128 @@
+{
+  "source": "Wikidata (CC0 1.0): P127 owned by, P749 parent organization, P31 instance of, P17 country",
+  "fetched": "2026-12-17",
+  "reviewed": "2026-12-17, by the owner, before it was added",
+  "notes": [
+    "Only outlets whose owner or parent is recorded in Wikidata are listed; an outlet missing here has no known owner, and none is invented.",
+    "group: the owner's QID. Outlets with the same group count as one source when independent coverage is counted.",
+    "state_party: set only when Wikidata records the owner (or the outlet itself) as a government body, a state-owned enterprise, owned by a state or a state fund, or a political party. It names the party whose mention in the post raises a conflict-of-interest note.",
+    "match: website = matched by the official website (P856); label = matched by name only.",
+    "Emirates News Agency's parent in Wikidata points to Poland's National Media Council (Q25990584), a data error; it is not used."
+  ],
+  "outlets": {
+    "aljazeera": {
+      "name_ar": "الجزيرة", "name_en": "Al Jazeera", "domain": "aljazeera.net", "qid": "Q13477", "match": "website",
+      "owner": {"qid": "Q4704134", "name_ar": "شبكة الجزيرة الإعلامية", "name_en": "Al Jazeera Media Network", "kind": "company", "country_ar": "قطر", "country_en": "Qatar"},
+      "group": "Q4704134", "state_party": null
+    },
+    "alarabiya": {
+      "name_ar": "العربية", "name_en": "Al Arabiya", "domain": "alarabiya.net", "qid": "Q24069678", "match": "website",
+      "owner": {"qid": "Q1543823", "name_ar": "مجموعة إم بي سي", "name_en": "MBC Group", "kind": "company", "country_ar": "السعودية", "country_en": "Saudi Arabia",
+                "owned_by_ar": "صندوق الاستثمارات العامة السعودي ووليد بن إبراهيم الإبراهيم", "owned_by_en": "the Saudi Public Investment Fund and Waleed bin Ibrahim Al Ibrahim"},
+      "group": "Q1543823", "state_party": "SA"
+    },
+    "skynewsarabia": {
+      "name_ar": "سكاي نيوز عربية", "name_en": "Sky News Arabia", "domain": "skynewsarabia.com", "qid": "Q2201035", "match": "website",
+      "owner": {"qid": "Q105550481", "name_ar": "إنترناشونال ميديا إنفستمنتس", "name_en": "International Media Investments", "kind": "company", "country_ar": "الإمارات", "country_en": "United Arab Emirates"},
+      "group": "Q105550481", "state_party": null
+    },
+    "france24": {
+      "name_ar": "فرانس 24", "name_en": "France 24", "domain": "france24.com", "qid": "Q166180", "match": "website",
+      "owner": {"qid": "Q3487971", "name_ar": "فرانس ميديا موند", "name_en": "France Médias Monde", "kind": "state", "country_ar": "فرنسا", "country_en": "France",
+                "owned_by_ar": "الدولة الفرنسية", "owned_by_en": "the French state"},
+      "group": "Q3487971", "state_party": "FR"
+    },
+    "alhurra": {
+      "name_ar": "الحرة", "name_en": "Alhurra", "domain": "alhurra.com", "qid": "Q287331", "match": "website",
+      "owner": {"qid": "Q85785330", "name_ar": "شبكات البث في الشرق الأوسط", "name_en": "Middle East Broadcasting Networks", "kind": "state", "country_ar": "الولايات المتحدة", "country_en": "United States",
+                "owned_by_ar": "الوكالة الأمريكية للإعلام العالمي (جهة حكومية)", "owned_by_en": "the U.S. Agency for Global Media (a government agency)"},
+      "group": "Q85785330", "state_party": "US"
+    },
+    "rt": {
+      "name_ar": "RT عربي", "name_en": "RT Arabic", "domain": "arabic.rt.com", "qid": "Q2988616", "match": "website",
+      "owner": {"qid": "Q1140115", "name_ar": "الحكومة الروسية", "name_en": "Government of Russia", "kind": "state", "country_ar": "روسيا", "country_en": "Russia"},
+      "group": "Q1140115", "state_party": "RU"
+    },
+    "alaraby": {
+      "name_ar": "العربي الجديد / التلفزيون العربي", "name_en": "The New Arab / Al Araby TV", "domain": "alaraby.co.uk", "qid": "Q20389499", "match": "website",
+      "owner": {"qid": "Q108541264", "name_ar": "فضاءات ميديا", "name_en": "Fadaat Media", "kind": "company", "country_ar": "قطر", "country_en": "Qatar"},
+      "group": "Q108541264", "state_party": null
+    },
+    "aawsat": {
+      "name_ar": "الشرق الأوسط", "name_en": "Asharq Al-Awsat", "domain": "aawsat.com", "qid": "Q724844", "match": "website",
+      "owner": {"qid": "Q7427161", "name_ar": "المجموعة السعودية للأبحاث والإعلام", "name_en": "Saudi Research and Media Group", "kind": "company", "country_ar": "السعودية", "country_en": "Saudi Arabia"},
+      "group": "Q7427161", "state_party": null
+    },
+    "asharq": {
+      "name_ar": "الشرق للأخبار", "name_en": "Asharq News", "domain": "asharq.com", "qid": "Q104765389", "match": "website",
+      "owner": {"qid": "Q7427161", "name_ar": "المجموعة السعودية للأبحاث والإعلام", "name_en": "Saudi Research and Media Group", "kind": "company", "country_ar": "السعودية", "country_en": "Saudi Arabia"},
+      "group": "Q7427161", "state_party": null
+    },
+    "cnn": {
+      "name_ar": "CNN", "name_en": "CNN", "domain": "arabic.cnn.com", "qid": "Q4117029", "match": "website",
+      "owner": {"qid": "Q191715", "name_ar": "وارنر ميديا", "name_en": "WarnerMedia", "kind": "company", "country_ar": "الولايات المتحدة", "country_en": "United States",
+                "note_ar": "اندمجت وارنر ميديا في وارنر براذرز ديسكفري عام 2022، وWikidata لم يحدّث المالك.", "note_en": "WarnerMedia merged into Warner Bros. Discovery in 2022; Wikidata still names WarnerMedia."},
+      "group": "Q191715", "state_party": null
+    },
+    "ahram": {
+      "name_ar": "الأهرام", "name_en": "Al-Ahram", "domain": "ahram.org.eg", "qid": "Q286468", "match": "website",
+      "owner": {"qid": "Q6849079", "name_ar": "مؤسسة الأهرام", "name_en": "Al Ahram Publishing", "kind": "company", "country_ar": "مصر", "country_en": "Egypt"},
+      "group": "Q6849079", "state_party": null
+    },
+    "youm7": {
+      "name_ar": "اليوم السابع", "name_en": "Youm7", "domain": "youm7.com", "qid": "Q4119059", "match": "website",
+      "owner": {"qid": "Q79403380", "name_ar": "المتحدة للخدمات الإعلامية", "name_en": "United Media Services", "kind": "company", "country_ar": "مصر", "country_en": "Egypt"},
+      "group": "Q79403380", "state_party": null
+    },
+    "alriyadh": {
+      "name_ar": "الرياض", "name_en": "Al Riyadh", "domain": "alriyadh.com", "qid": "Q4704716", "match": "website",
+      "owner": {"qid": "Q12238013", "name_ar": "مؤسسة اليمامة الصحفية", "name_en": "Al Yamamah Press Foundation", "kind": "company", "country_ar": "السعودية", "country_en": "Saudi Arabia"},
+      "group": "Q12238013", "state_party": null
+    },
+    "albayan": {
+      "name_ar": "البيان", "name_en": "Al Bayan", "domain": "albayan.ae", "qid": "Q17521121", "match": "website",
+      "owner": {"qid": "Q5310582", "name_ar": "دبي للإعلام", "name_en": "Dubai Media", "kind": "company", "country_ar": "الإمارات", "country_en": "United Arab Emirates"},
+      "group": "Q5310582", "state_party": null
+    },
+    "emaratalyoum": {
+      "name_ar": "الإمارات اليوم", "name_en": "Emarat Al Youm", "domain": "emaratalyoum.com", "qid": "Q5369234", "match": "label",
+      "owner": {"qid": "Q5310582", "name_ar": "دبي للإعلام", "name_en": "Dubai Media", "kind": "company", "country_ar": "الإمارات", "country_en": "United Arab Emirates"},
+      "group": "Q5310582", "state_party": null
+    },
+    "almanar": {
+      "name_ar": "المنار", "name_en": "Al-Manar", "domain": "almanar.com.lb", "qid": "Q286478", "match": "website",
+      "owner": {"qid": "Q41053", "name_ar": "حزب الله", "name_en": "Hezbollah", "kind": "party", "country_ar": "لبنان", "country_en": "Lebanon"},
+      "group": "Q41053", "state_party": "HEZBOLLAH"
+    },
+    "spa": {
+      "name_ar": "وكالة الأنباء السعودية (واس)", "name_en": "Saudi Press Agency", "domain": "spa.gov.sa", "qid": "Q12251169", "match": "website",
+      "owner": {"qid": "Q12250953", "name_ar": "وزارة الإعلام السعودية", "name_en": "Saudi Ministry of Media", "kind": "state", "country_ar": "السعودية", "country_en": "Saudi Arabia"},
+      "group": "Q12250953", "state_party": "SA"
+    },
+    "mena": {
+      "name_ar": "وكالة أنباء الشرق الأوسط", "name_en": "Middle East News Agency", "domain": "mena.org.eg", "qid": "Q2410136", "match": "website",
+      "owner": {"qid": "Q6867201", "name_ar": "وزارة الإعلام المصرية", "name_en": "Egyptian Ministry of Information", "kind": "state", "country_ar": "مصر", "country_en": "Egypt"},
+      "group": "Q6867201", "state_party": "EG"
+    },
+    "wam": {
+      "name_ar": "وكالة أنباء الإمارات (وام)", "name_en": "Emirates News Agency", "domain": "wam.ae", "qid": "Q12251159", "match": "website",
+      "owner": {"qid": null, "name_ar": "جهة حكومية إماراتية", "name_en": "a UAE government agency", "kind": "state", "country_ar": "الإمارات", "country_en": "United Arab Emirates"},
+      "group": "Q12251159", "state_party": "AE"
+    },
+    "petra": {
+      "name_ar": "وكالة الأنباء الأردنية (بترا)", "name_en": "Jordan News Agency (Petra)", "domain": "petra.gov.jo", "qid": "Q6276850", "match": "website",
+      "owner": {"qid": null, "name_ar": "جهة حكومية أردنية", "name_en": "a Jordanian government agency", "kind": "state", "country_ar": "الأردن", "country_en": "Jordan"},
+      "group": "Q6276850", "state_party": "JO"
+    },
+    "wafa": {
+      "name_ar": "وكالة الأنباء الفلسطينية (وفا)", "name_en": "WAFA", "domain": "wafa.ps", "qid": "Q2915969", "match": "website",
+      "owner": {"qid": "Q42620", "name_ar": "السلطة الوطنية الفلسطينية", "name_en": "Palestinian National Authority", "kind": "state", "country_ar": "فلسطين", "country_en": "Palestine"},
+      "group": "Q42620", "state_party": "PA"
+    },
+    "aa": {
+      "name_ar": "وكالة الأناضول", "name_en": "Anadolu Agency", "domain": "aa.com.tr", "qid": "Q477436", "match": "label",
+      "owner": {"qid": null, "name_ar": "مؤسسة مملوكة للدولة التركية", "name_en": "a Turkish state-owned enterprise", "kind": "state", "country_ar": "تركيا", "country_en": "Turkey"},
+      "group": "Q477436", "state_party": "TR"
+    }
+  }
+}

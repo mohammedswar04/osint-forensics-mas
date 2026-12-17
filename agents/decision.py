@@ -31,6 +31,7 @@ from core.evidence import (
     extract_evidence,
 )
 from core.media_bias import post_outlet_bias
+from core.media_ownership import post_outlet_owner
 from core.risk import compute_risk, risk_ar_lines
 from core.state import VERDICT_DISPLAY_AR, InvestigationState, Verdict, make_final_verdict
 
@@ -471,6 +472,11 @@ def decision_agent(state: InvestigationState, *, use_red_team: bool = True) -> D
         decision["reason_ar"] += " حُكم على النص فقط؛ لم تُفحص الصورة."
     metadata = state.get("source_metadata") or {}
     decision["source_bias"] = post_outlet_bias(state.get("source_url"), metadata.get("site_name"))
+    # Context only: the owner never enters the verdict or the risk score.
+    decision["source_owner"] = post_outlet_owner(
+        state.get("source_url"),
+        [state.get("claim_text") or "", str((state.get("case_context") or {}).get("asserted_place") or "")],
+    )
     risk = compute_risk(decision["questions"], decision["source_bias"])
     decision["risk_score"] = risk["risk_score"]
     decision["risk_breakdown"] = risk

@@ -21,6 +21,7 @@ agents/osint_agent.py     fact-checked images, Serper Lens, web/news/GDELT searc
 agents/image_text.py      EasyOCR (ar/en) text and dates visible in the image
 core/text_facts.py        clean_text() filler/clickbait removal; post_facts() for the agents
 core/media_bias.py        AllSides outlet bias by domain or name (core/data/allsides_ratings.csv)
+core/media_ownership.py   outlet owners from Wikidata (core/data/media_ownership.json): independence key, conflict note
 core/risk.py              fixed weighted risk formula; compute_risk() returns the breakdown
 agents/claim_agent.py     statements vs Fact Check Tools API and news; Wikidata death dates
 agents/decision.py        red team, rule decision (matrix), report writer
@@ -177,6 +178,7 @@ a service that takes its key in the URL (NASA FIRMS) is not used.
 | htmldate | `osint_agent._page_date` | publication date of a confirmed page | local |
 | JPEG quantisation tables | `forensics_agent.platform_fingerprint` | IJG quality estimate, platform resize sizes | local |
 | AllSides ratings | `core/media_bias.py` | bias of the publishing outlet and of cited sources (442 outlets, CC BY-NC 4.0) | local file |
+| Wikidata ownership (reviewed snapshot, CC0) | `core/media_ownership.py` | owner of an outlet: same-owner outlets count once; conflict-of-interest note | local file |
 | Wikidata | `claim_agent.check_entities` | death date (P570) of named humans (P31 = Q5) | none |
 
 The OSINT order is: fact-check image search → archive → Serper Lens (only without a fact-check

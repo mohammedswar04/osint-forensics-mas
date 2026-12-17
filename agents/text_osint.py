@@ -28,6 +28,7 @@ from agents import UNTRUSTED_NOTICE, failed_report, injection_evidence, invoke_s
 from agents import osint_agent as osint
 from core import factcheck_archive
 from core.media_bias import lookup_bias, outlet_key
+from core.media_ownership import independence_key, owner_summary
 from core.state import InvestigationState
 
 logger = logging.getLogger(__name__)
@@ -134,7 +135,9 @@ def story_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
     time_sensitive = bool((inv.get("case_context") or {}).get("time_sensitive", True))
 
     excluded = osint._excluded_urls(inv)
-    post_outlet = outlet_key(inv.get("source_url"))
+    # Outlets with the same owner (Wikidata) are one source; the post's own outlet and its
+    # sister outlets are not independent confirmation.
+    post_group = independence_key(inv.get("source_url")) if outlet_key(inv.get("source_url")) else ""
     results: List[Dict[str, Any]] = []
     seen: set[str] = set()
     for name in ("search_ar", "search_en", "gdelt"):
@@ -169,6 +172,7 @@ def story_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
                 "url": r["url"],
                 "title": r.get("title", ""),
                 "outlet": outlet_key(r["url"]) or (r.get("source") or ""),
+                "group": independence_key(r["url"]) or (r.get("source") or ""),
                 "search_date": r.get("date") or "",
                 "reason_ar": match.reason_ar,
                 "engine": r.get("engine", ""),
@@ -177,6 +181,7 @@ def story_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
     _date_reports(reports)
     for report in reports:
         report["bias"] = _bias(report["url"])
+        report["owner"] = owner_summary(report["url"])
 
     earlier = [
         r for r in reports
@@ -193,8 +198,17 @@ def story_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
     ]
     outlets: Dict[str, Dict[str, Any]] = {}
     for r in in_window:
-        if r["outlet"] and r["outlet"] != post_outlet and r["outlet"] not in outlets:
-            outlets[r["outlet"]] = {"outlet": r["outlet"], "url": r["url"], "bias": r["bias"]}
+        if not r["outlet"] or r["group"] == post_group:
+            continue
+        entry = outlets.get(r["group"])
+        if entry is None:
+            outlets[r["group"]] = {"outlet": r["outlet"], "url": r["url"], "bias": r["bias"], "owner": r["owner"], "same_owner": []}
+        elif r["outlet"] != entry["outlet"] and r["outlet"] not in entry["same_owner"]:
+            entry["same_owner"].append(r["outlet"])
+    merged = [
+        f"{o['outlet']} + {'، '.join(o['same_owner'])} ({o['owner']['name_ar']})"
+        for o in outlets.values() if o["same_owner"] and o.get("owner")
+    ]
 
     link_dates = [
         d for d in (
@@ -209,7 +223,11 @@ def story_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
         claimed and link_first and time_sensitive and (claimed - link_first).days > OLD_STORY_TOLERANCE_DAYS
     )
 
-    earlier_outlets = sorted({r["outlet"] for r in earlier if r["outlet"]})
+    earlier_groups: Dict[str, str] = {}
+    for r in earlier:
+        if r["outlet"]:
+            earlier_groups.setdefault(r["group"], r["outlet"])
+    earlier_outlets = sorted(earlier_groups.values())
     summary_parts: List[str] = []
     if earlier and time_sensitive:
         summary_parts.append(
@@ -222,6 +240,8 @@ def story_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
         )
     if outlets:
         summary_parts.append(f"نشرت القصة نفسها {len(outlets)} جهة مستقلة قرب التاريخ المزعوم.")
+        if merged:
+            summary_parts.append("عُدّت الجهات التي لها المالك نفسه جهة واحدة: " + "؛ ".join(merged) + ".")
     else:
         summary_parts.append("لم يُعثر على جهة مستقلة أخرى نشرت القصة نفسها قرب التاريخ المزعوم.")
     if link["earlier"]:
@@ -240,7 +260,10 @@ def story_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
         "earliest_report": earliest,
         "earlier_reports": earlier,
         "earlier_outlets": earlier_outlets,
-        "coverage": {"count": len(outlets), "outlets": list(outlets.values()), "window_days": COVERAGE_WINDOW_DAYS},
+        "coverage": {
+            "count": len(outlets), "outlets": list(outlets.values()), "window_days": COVERAGE_WINDOW_DAYS,
+            "merged_same_owner": merged,
+        },
         "link_origin": link,
         "search_matches": [
             {"kind": r["kind"], "title": r["title"], "url": r["url"], "snippet": r["snippet"], "date": r["date"], "source": r["source"]}

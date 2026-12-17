@@ -252,6 +252,10 @@ ul.plain li { margin-bottom: 2pt; }
   <tr><td colspan="4"><b>المجموع</b></td><td><b>{{ matrix.risk.total }}</b></td><td></td></tr>
 </table>
 {% endif %}
+{% if matrix.source_owner and matrix.source_owner.known %}{% set ow = matrix.source_owner %}
+<p class="small"><b>مالك الجهة الناشرة ({{ ow.outlet_ar }}) بحسب Wikidata:</b> {{ ow.owner_ar }}{% if ow.kind_ar %}، {{ ow.kind_ar }}{% endif %}{% if ow.country_ar %}، {{ ow.country_ar }}{% endif %}{% if ow.owned_by_ar %}، ويملكها {{ ow.owned_by_ar }}{% endif %}.{% if ow.note_ar %} {{ ow.note_ar }}{% endif %} الملكية معلومة سياقية لا تدخل في الحكم ولا في نسبة الخطورة.</p>
+{% if ow.conflict %}<p class="small"><b>{{ ow.conflict_ar }}</b></p>{% endif %}
+{% endif %}
 {% if matrix.reason %}
 <p class="small"><b>سبب الحكم:</b> {{ matrix.reason }}</p>
 {% endif %}

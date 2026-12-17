@@ -61,6 +61,7 @@ Keywords: **MUST** is mandatory, **SHOULD** is expected unless there is a docume
 | FR-4.10 | The text and OSINT agents MUST read the post's facts only: filler and clickbait phrases, links, mentions and emojis removed (`core/text_facts.py`) and the rest restated as neutral facts by the situation analysis. The original text MUST be kept for the cache and the report. |
 | FR-4.11 | The risk score MUST come from one fixed weighted formula for every post (`core/risk.py`): text truth 0.40, image AI-generated or edited 0.25, image belongs to the post 0.25, publishing outlet's bias 0.10; an unchecked axis is left out and the weights renormalised. The UI and the report MUST show every axis with its weight, score and contribution. |
 | FR-4.12 | Outlet bias MUST come from the AllSides ratings file (CC BY-NC 4.0, with attribution) and MUST NOT decide a verdict on its own. Outlets not in the file are unrated; a rating MUST NOT be invented. |
+| FR-4.13 | Outlet ownership MUST come from the reviewed Wikidata snapshot (`core/data/media_ownership.json`). Outlets with the same owner MUST count as one independent source. Ownership MUST NOT change the verdict, an item's strength or the risk score; an owner MUST NOT be invented for an outlet missing from the file. |
 | FR-4.9 | Only services that need no bank card and no phone number MAY be used, and only those that take their key in a header. |
 
 ### 1.5 Caching and Demo Safe-Mode
