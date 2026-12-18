@@ -39,7 +39,7 @@
         <textarea name="claim" rows="4" dir="auto" placeholder="{{ t('الصق النص كما نُشر، بكلمات الإثارة والوسوم. سيحذفها النظام ويُبقي الحقائق.', 'Paste the text as published, clickbait and hashtags included. The system removes them and keeps the facts.') }}"></textarea>
       </label>
       <div class="row2">
-        <label class="field"><span>{{ t("تاريخ الحدث كما يزعمه المنشور (اختياري)", "Date of the event as the post claims (optional)") }}</span><input type="date" name="claimed_date"></label>
+        <label class="field"><span>{{ t("تاريخ الحدث كما يزعمه المنشور (اختياري)", "Date of the event as the post claims (optional)") }}</span><span class="date-box"><input type="date" name="claimed_date"><span class="date-shown" aria-hidden="true"><bdi dir="ltr">mm/dd/yyyy</bdi></span></span></label>
         <label class="field"><span>{{ t("المكان (اختياري)", "Place (optional)") }}</span><input type="text" name="claimed_place" dir="auto" placeholder="{{ t('مثال: بيروت', 'For example: Beirut') }}"></label>
       </div>
       <label class="check image-check"><input type="checkbox" name="image_check"> <span>{{ t("افحص الصورة أيضاً (أبطأ): هل هي مولّدة أو معدّلة، وهل تعود فعلاً لهذا الخبر؟ دون هذا الخيار يُتحقق من النص وحده ويُتتبَّع الخبر في المصادر المفتوحة.", "Check the image too (slower): is it generated or edited, and does it really belong to this post? Without this option only the text is verified and the story is traced in open sources.") }}</span></label>

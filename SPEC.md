@@ -220,7 +220,7 @@ The rules are frozen in `evaluation/EVIDENCE_RULES.md`; any later change is logg
    names another verdict is replaced by a fixed template.
 
 The report writer uses `COURT_MODEL` (default `gemini-3.5-flash`); the red team and the claim
-judgement use Cloudflare's `gpt-oss-120b`; search planning and same-story checks use Gemma 4.
+judgement use Cloudflare's `gpt-oss-120b`; search planning and same-story checks use `gemini-3.5-flash-lite`.
 Every task falls back to the other providers (see design.md, section 6). Temperature is 0
 by default.
 

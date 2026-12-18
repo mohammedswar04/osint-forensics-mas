@@ -103,7 +103,7 @@ Model status checked on 2026-12-06:
 |------------------|--------------------------|------|
 | Cloud text       | `gemini-3.5-flash-lite`  | Chosen by the owner on 2026-12-06 after Groq returned HTTP 403 for every key from the owner's network. About 2 s per call; `gemini-3.5-flash` is stronger but took ~17 s for a one-word answer. |
 | Cloud vision     | `gemini-3.5-flash-lite`  | Google's replacement for `gemini-2.5-flash`. Gemini 3.x removed some sampling parameters, so temperature is not sent to Gemini unless `GEMINI_TEMPERATURE` is set. |
-| Reasoning and light tasks | Cloudflare `@cf/openai/gpt-oss-120b`, `@cf/google/gemma-4-26b-a4b-it` | Added 2026-12-18. Free plan: 10,000 neurons a day for both; DeepSeek models are refused or retired there. |
+| Reasoning tasks; fallback for light tasks and vision | Cloudflare `@cf/openai/gpt-oss-120b`, `@cf/google/gemma-4-26b-a4b-it` | Added 2026-12-18. Free plan: 10,000 neurons a day for both; DeepSeek models are refused or retired there. |
 | Last cloud tier | OpenRouter free models: `google/gemma-4-31b-it:free`, `nvidia/nemotron-3-ultra-550b-a55b:free` (text), `nvidia/nemotron-3.5-super-vl:free` (vision) | Free tier: 50 requests per day on this key. Free models are often rate-limited upstream (HTTP 429), so several are listed. |
 
 ### 2.2 Offline resilience
@@ -112,7 +112,7 @@ Model status checked on 2026-12-06:
 |---------|-------------|
 | NFR-2.1 | With no network, the system MUST still answer saved and demo cases from the cache; live analysis needs the cloud models. |
 | NFR-2.2 | No agent may crash the graph; failures become `status="failed"` reports. |
-| NFR-2.3 | DuckDuckGo, Wayback and GDELT calls MUST use polite delays and retry with backoff; raw responses SHOULD be cached on disk during development. |
+| NFR-2.3 | Web search, Wayback and GDELT calls MUST use polite delays and retry with backoff; raw responses SHOULD be cached on disk during development. |
 | NFR-2.4 | `pytest` MUST pass with no network and no API keys (LLM, HTTP and ViT are mocked). |
 
 ### 2.3 Security and privacy

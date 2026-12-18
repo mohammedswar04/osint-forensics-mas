@@ -55,6 +55,22 @@
     syncConsent();
   }
 
+  // The native input keeps the picker and submits yyyy-mm-dd; only the shown text is replaced.
+  var dateBox = bench.querySelector(".date-box");
+  if (dateBox) {
+    var dateInput = dateBox.querySelector("input");
+    var dateText = dateBox.querySelector("bdi");
+    var syncDate = function () {
+      var parts = dateInput.value.split("-");
+      dateText.textContent = parts.length === 3 ? parts[1] + "/" + parts[2] + "/" + parts[0] : "mm/dd/yyyy";
+      dateBox.classList.toggle("filled", parts.length === 3);
+    };
+    ["input", "change"].forEach(function (name) { dateInput.addEventListener(name, syncDate); });
+    window.addEventListener("pageshow", syncDate);  // the browser may restore a value on "back"
+    dateBox.classList.add("ready");
+    syncDate();
+  }
+
   var drop = bench.querySelector(".drop");
   if (drop) {
     var input = drop.querySelector('input[type="file"]');

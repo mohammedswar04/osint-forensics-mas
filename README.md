@@ -63,7 +63,7 @@ python -m web.app              # الواجهة (Flask) على http://127.0.0.1:
 | المتغير | الاستخدام |
 |---|---|
 | `GEMINI_API_KEY` | النموذج الأساسي للنص والرؤية (Google AI Studio، مجاني) |
-| `CLOUDFLARE_API_TOKEN` و`CLOUDFLARE_ACCOUNT_ID` | Cloudflare Workers AI (مجاني): الاستدلال (gpt-oss-120b) والمهام الخفيفة (Gemma 4) |
+| `CLOUDFLARE_API_TOKEN` و`CLOUDFLARE_ACCOUNT_ID` | Cloudflare Workers AI (مجاني): الاستدلال (gpt-oss-120b)، وGemma 4 بديل احتياطي للمهام الخفيفة والصور |
 | `OPENROUTER_API_KEY` | الاحتياطي الأخير بنماذج مجانية |
 | `APP_ACCESS_CODE` | اختياري: إذا ضُبط، يُقفل التحليل الحي برمز (للنشر العام) |
 | `ADMIN_CODE` | اختياري: رمز لوحة الإدارة `/admin` (كل التحقيقات واختيار القضايا المحفوظة). دونه تفتح اللوحة من الجهاز نفسه فقط |

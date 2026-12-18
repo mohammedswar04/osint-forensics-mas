@@ -257,10 +257,15 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
 
 **Stage 3 — LLMRouter** (`config.py`)
 - `TASK_TIERS` in `config.py` gives each task its first model (owner's decision, 2026-12-18):
-  vision and claim extraction on Gemini `gemini-3.5-flash-lite`; search plan and same-story
-  checks on Cloudflare Gemma 4 26B; claim judgement and the red team on Cloudflare
+  vision, claim extraction, search plan and same-story checks on Gemini
+  `gemini-3.5-flash-lite`; claim judgement and the red team on Cloudflare
   `gpt-oss-120b`; the report on `COURT_MODEL` (`gemini-3.5-flash`). Each falls back to the
   other providers, OpenRouter last. Temperature is 0 by default.
+- The search plan and same-story checks moved from Cloudflare Gemma 4 26B to Gemini later on
+  2026-12-18 (owner's decision): Gemma took 25-90 s a call and was about half of a 4-minute OSINT
+  step. It is now their fallback after `gpt-oss-120b`, with a 45 s timeout; for vision it keeps 90 s.
+- Web searches try the engines that answer first (same day): Yahoo for text, Bing for news and
+  images; DuckDuckGo, Brave and Mojeek refuse the codespace and are fallbacks.
 - The owner wanted DeepSeek V4.1 Flash for the reasoning tasks; Cloudflare's free plan refuses
   it (HTTP 403, checked 2026-12-18). `CLOUDFLARE_REASONING_MODEL` changes the model.
 - Groq was removed on 2026-12-06: it returns HTTP 403 from the owner's network.

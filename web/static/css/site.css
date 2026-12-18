@@ -338,6 +338,18 @@ main > section { padding: clamp(3.5rem, 9vw, 8rem) var(--pad); }
   border: 2px solid var(--line); border-radius: 14px; padding: 0.85rem 1rem; width: 100%;
   transition: border-color 0.2s;
 }
+/* Phones draw the empty date with the system language, and Arabic letters come out reversed there.
+   On touch screens the native text is hidden and investigate.js shows mm/dd/yyyy over it. */
+.field > .date-box { position: relative; display: grid; font-weight: 400; }
+.date-shown { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .date-box.ready input[type="date"] { color: transparent; }
+  /* Its side follows the browser language, not the page, so pin it opposite the text. */
+  .date-box.ready input::-webkit-calendar-picker-indicator { position: absolute; inset: 0 1rem 0 auto; margin: auto 0; }
+  [dir="rtl"] .date-box.ready input::-webkit-calendar-picker-indicator { inset: 0 auto 0 1rem; }
+  .date-box.ready .date-shown { display: flex; align-items: center; position: absolute; inset: 0; padding-inline: 1rem; pointer-events: none; color: var(--muted); }
+  .date-box.ready.filled .date-shown { color: inherit; }
+}
 .field input:focus, .field textarea:focus, .field select:focus { border-color: var(--accent); outline: none; }
 .drop { position: relative; border: 2px dashed var(--line); border-radius: 18px; padding: 1.6rem; text-align: center; }
 .drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }

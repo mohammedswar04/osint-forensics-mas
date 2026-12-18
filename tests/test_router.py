@@ -40,7 +40,7 @@ def _router(monkeypatch: pytest.MonkeyPatch, log: List[str], failing: set[str], 
     router = LLMRouter(_settings(**overrides))
     monkeypatch.setattr(router, "_gemini", lambda model: FakeModel(f"gemini:{model}", log, f"gemini:{model}" in failing))
     monkeypatch.setattr(
-        router, "_cloudflare", lambda model: FakeModel(f"cloudflare:{model}", log, f"cloudflare:{model}" in failing)
+        router, "_cloudflare", lambda model, timeout_s=None: FakeModel(f"cloudflare:{model}", log, f"cloudflare:{model}" in failing)
     )
     monkeypatch.setattr(router, "_openrouter", lambda models: FakeModel("openrouter", log, "openrouter" in failing))
     return router
@@ -91,7 +91,7 @@ ALL_KEYS = {
         ("default", False, ["gemini:fast", "cloudflare:think", "openrouter"]),
         ("court", False, ["gemini:strong", "gemini:fast", "cloudflare:think", "openrouter"]),
         ("reasoning", False, ["cloudflare:think", "gemini:fast", "openrouter"]),
-        ("light", False, ["cloudflare:gemma", "gemini:fast", "cloudflare:think", "openrouter"]),
+        ("light", False, ["gemini:fast", "cloudflare:think", "cloudflare:gemma", "openrouter"]),
         ("default", True, ["gemini:look", "cloudflare:gemma", "openrouter"]),
     ],
 )
@@ -104,7 +104,26 @@ def test_each_tier_has_its_own_order_and_openrouter_is_last(
 
 def test_cloudflare_needs_both_the_token_and_the_account(monkeypatch: pytest.MonkeyPatch) -> None:
     router = _router(monkeypatch, [], set(), **{**ALL_KEYS, "cloudflare_account_id": ""})
-    assert router._chain(vision=False, tier="light")[0][0] == "gemini:fast"
+    labels = [label for tier in ("light", "reasoning") for label, _ in router._chain(vision=False, tier=tier)]
+    assert not any(label.startswith("cloudflare:") for label in labels)
+
+
+def test_gemma_gets_a_short_timeout_for_light_text_tasks_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    router = LLMRouter(_settings(**ALL_KEYS))
+    timeouts: List[Any] = []
+    monkeypatch.setattr(router, "_gemini", lambda model: FakeModel(model, []))
+    monkeypatch.setattr(router, "_openrouter", lambda models: FakeModel("openrouter", []))
+
+    def cloudflare(model: str, timeout_s: Any = None) -> FakeModel:
+        timeouts.append((model, timeout_s))
+        return FakeModel(model, [])
+
+    monkeypatch.setattr(router, "_cloudflare", cloudflare)
+    router._chain(vision=False, tier="light")
+    assert ("gemma", config.CLOUDFLARE_LIGHT_TIMEOUT_SECONDS) in timeouts and ("think", None) in timeouts
+    timeouts.clear()
+    router._chain(vision=True)
+    assert timeouts == [("gemma", None)]
 
 
 def test_every_task_goes_to_its_assigned_tier() -> None:

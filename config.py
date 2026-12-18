@@ -7,7 +7,7 @@ Routing (each step runs only if the previous one raised, timed out or answered e
     default   -> Gemini -> Cloudflare reasoning model -> OpenRouter (free models)
     court     -> Gemini COURT_MODEL -> then the default chain (tier name kept for .env compatibility)
     reasoning -> Cloudflare reasoning model -> Gemini -> OpenRouter
-    light     -> Cloudflare Gemma -> Gemini -> Cloudflare reasoning model -> OpenRouter
+    light     -> Gemini -> Cloudflare reasoning model -> Cloudflare Gemma (short timeout) -> OpenRouter
     vision    -> Gemini -> Cloudflare Gemma -> OpenRouter (free vision models)
 
 ``TASK_TIERS`` assigns each task to a tier. Spreading the tasks over providers spreads them
@@ -54,6 +54,10 @@ DEFAULT_CLOUDFLARE_REASONING_MODEL = "@cf/openai/gpt-oss-120b"
 DEFAULT_CLOUDFLARE_LIGHT_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 # Both models think before they answer; a small limit would cut the JSON short.
 CLOUDFLARE_MAX_TOKENS = 8192
+# Gemma took 25-44 s on a short same-story check and ran into the 90 s timeout on every real one
+# (2026-12-18), so light text tasks try it after the reasoning model and give it less time. Vision calls keep the full timeout:
+# there Gemma is the only dependable fallback, and giving up means judging without the image.
+CLOUDFLARE_LIGHT_TIMEOUT_SECONDS = 45.0
 
 # OpenRouter free models (last cloud tier). OpenRouter tries them in order through its
 # "models" fallback list. Free models change often; verify them before a demo.
@@ -256,7 +260,7 @@ class LLMRouter:
             max_retries=1,
         )
 
-    def _cloudflare(self, model: str) -> BaseChatModel:
+    def _cloudflare(self, model: str, timeout_s: Optional[float] = None) -> BaseChatModel:
         """Workers AI through its OpenAI-compatible endpoint."""
         from langchain_openai import ChatOpenAI
 
@@ -266,8 +270,8 @@ class LLMRouter:
             base_url=CLOUDFLARE_BASE_URL.format(account_id=s.cloudflare_account_id),
             api_key=s.cloudflare_api_token,
             temperature=s.temperature,
-            timeout=s.request_timeout_s,
-            max_retries=0,  # a timeout already costs 90 s; the next provider is the retry
+            timeout=min(timeout_s or s.request_timeout_s, s.request_timeout_s),
+            max_retries=0,  # a timeout already costs enough; the next provider is the retry
             extra_body={"max_tokens": CLOUDFLARE_MAX_TOKENS},
         )
 
@@ -291,8 +295,8 @@ class LLMRouter:
     def _gemini_backend(self, model: str) -> list[Backend]:
         return [(f"gemini:{model}", self._gemini(model))] if self.settings.use_gemini and model else []
 
-    def _cloudflare_backend(self, model: str) -> list[Backend]:
-        return [(f"cloudflare:{model}", self._cloudflare(model))] if self.settings.use_cloudflare and model else []
+    def _cloudflare_backend(self, model: str, timeout_s: Optional[float] = None) -> list[Backend]:
+        return [(f"cloudflare:{model}", self._cloudflare(model, timeout_s))] if self.settings.use_cloudflare and model else []
 
     def _openrouter_backend(self, models: tuple[str, ...]) -> list[Backend]:
         if not (self.settings.use_openrouter and models):
@@ -312,7 +316,8 @@ class LLMRouter:
         last = self._openrouter_backend(s.openrouter_text_models)
         reasoning = self._cloudflare_backend(s.cloudflare_reasoning_model)
         if tier == "light":
-            return self._cloudflare_backend(s.cloudflare_light_model) + gemini + reasoning + last
+            light = self._cloudflare_backend(s.cloudflare_light_model, CLOUDFLARE_LIGHT_TIMEOUT_SECONDS)
+            return gemini + reasoning + light + last
         if tier == "reasoning":
             return reasoning + gemini + last
         chain = gemini + reasoning + last

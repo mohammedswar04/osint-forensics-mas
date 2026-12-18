@@ -115,7 +115,7 @@ Skipped agents get a report `{"status": "skipped", "reason_ar": ...}`. The decis
 1. One structured call extracts up to three checkable factual statements (`ClaimExtraction`).
    Opinions and predictions are not checkable; with none, the report is `not_checkable`.
 2. For each statement: the Google Fact Check Tools API (`FACTCHECK_API_KEY`, key in the
-   `X-Goog-Api-Key` header, responses cached 24 h) and DuckDuckGo news and text search
+   `X-Goog-Api-Key` header, responses cached 24 h) and web news and text search (Bing and Yahoo first)
    (absolute http(s) URLs only).
 3. One structured call per statement judges each retrieved source (`supports`, `refutes`,
    `unrelated`) and gives a status.
@@ -402,7 +402,7 @@ invoke_with_fallback(prompt, image_path=None, tier="default")
    ├─ default    ─► Gemini flash-lite ─► Cloudflare gpt-oss-120b ─► OpenRouter
    ├─ court      ─► Gemini flash (COURT_MODEL) ─► then the default chain
    ├─ reasoning  ─► Cloudflare gpt-oss-120b ─► Gemini flash-lite ─► OpenRouter
-   ├─ light      ─► Cloudflare Gemma 4 26B ─► Gemini flash-lite ─► Cloudflare gpt-oss-120b ─► OpenRouter
+   ├─ light      ─► Gemini flash-lite ─► Cloudflare gpt-oss-120b ─► Cloudflare Gemma 4 26B (45 s timeout) ─► OpenRouter
    └─ image_path ─► Gemini flash-lite ─► Cloudflare Gemma 4 26B ─► OpenRouter vision models
 ```
 

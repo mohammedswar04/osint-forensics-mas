@@ -54,13 +54,14 @@ from core.text_facts import post_facts
 
 logger = logging.getLogger(__name__)
 
-# Engines tried in order for each search type, DuckDuckGo first. On 2026-12-06 DuckDuckGo
-# rejected every query from the owner's network, so the ddgs library's other engines act as
+# Engines tried in order for each search type, the ones that answer first. In the codespace log of
+# 2026-12-18 Yahoo served every text search that succeeded and Bing nearly all news and images;
+# DuckDuckGo, Brave and Mojeek gave no usable text result and cost about 6 s a query. They stay as
 # fallbacks. DDGS_BACKEND=duckduckgo restricts every search to DuckDuckGo only.
 _DEFAULT_ENGINES: Dict[str, Tuple[str, ...]] = {
-    "text": ("duckduckgo", "brave", "mojeek", "yahoo", "startpage"),
-    "news": ("duckduckgo", "bing", "yahoo"),
-    "images": ("duckduckgo", "bing"),
+    "text": ("yahoo", "duckduckgo", "brave", "mojeek", "startpage"),
+    "news": ("bing", "yahoo", "duckduckgo"),
+    "images": ("bing", "duckduckgo"),
 }
 _FORCED_BACKEND = os.getenv("DDGS_BACKEND", "").strip()
 DDGS_TIMEOUT_S = 10
@@ -180,7 +181,7 @@ def _usable_result(item: Dict[str, Any]) -> bool:
 
 
 def _ddgs_call(method: str, query: str, max_results: int) -> List[Dict[str, Any]]:
-    """Search ``method`` with each engine in turn, DuckDuckGo first.
+    """Search ``method`` with each engine in turn, in the order of ``_DEFAULT_ENGINES``.
 
     A rate limit or timeout is retried on the same engine with exponential backoff; any other
     error, or an empty answer, moves on to the next engine. Raises only when every engine failed.
@@ -217,8 +218,7 @@ def _ddgs_call(method: str, query: str, max_results: int) -> List[Dict[str, Any]
             # such a result has no page to date or outlet to count, so it is dropped.
             results = [item for item in results if _usable_result(item)]
             if results:
-                if engine != "duckduckgo":
-                    logger.info("Search %s served by %s", method, engine)
+                logger.info("Search %s served by %s", method, engine)
                 for item in results:
                     item.setdefault("engine", engine)
                 return results
