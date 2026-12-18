@@ -43,7 +43,7 @@ def test_high_harm_needs_a_strong_item() -> None:
 
 
 def test_tie_between_hypotheses_is_inconclusive() -> None:
-    items = _ids([make_item("ela_outliers", "forensics", "a"), make_item("ai_score_above_threshold", "osint", "b")])
+    items = _ids([make_item("copy_text_altered", "osint", "a"), make_item("ai_score_above_threshold", "forensics", "b")])
     # Each item supports one guilty hypothesis and contradicts the other: neither leads.
     assert decide(items)["verdict"] == "Inconclusive"
 
@@ -69,11 +69,11 @@ def test_failed_agent_caps_confidence() -> None:
 
 
 def test_red_team_downgrades_only_with_an_allowed_grounding_item() -> None:
-    items = _ids([make_item("ela_outliers", "forensics", "a"), make_item("platform_recompression", "forensics", "b"),
+    items = _ids([make_item("copy_text_altered", "osint", "a"), make_item("text_in_image", "osint", "b"),
                   make_item("missing_exif", "forensics", "c")])
-    outcomes = apply_challenges(items, [{"item_id": "E1", "alternative_ar": "ضغط المنصة", "grounded_in": "E3"}])
+    outcomes = apply_challenges(items, [{"item_id": "E1", "alternative_ar": "شعار الناشر", "grounded_in": "E3"}])
     assert outcomes[0]["accepted"] is False and items[0].strength == "moderate"
-    outcomes = apply_challenges(items, [{"item_id": "E1", "alternative_ar": "ضغط المنصة", "grounded_in": "E2"}])
+    outcomes = apply_challenges(items, [{"item_id": "E1", "alternative_ar": "شعار الناشر", "grounded_in": "E2"}])
     assert outcomes[0]["accepted"] is True and items[0].strength == "weak" and items[0].downgraded_by == "E2"
 
 

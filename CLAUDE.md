@@ -57,7 +57,7 @@ Claude-OSINT/
 │   ├── cache_manager.py     # ForensicCacheManager: ChromaDB + pHash + demo cases
 │   ├── evidence.py          # EvidenceItem, strength/stance rules, extraction from reports
 │   ├── factcheck_archive.py # local archive of fact-checked images (pHash), benchmark-excluded
-│   ├── image_match.py       # ORB keypoint confirmation of cropped/mirrored copies
+│   ├── image_match.py       # ORB confirmation of cropped/mirrored copies; region comparison with an older copy
 │   ├── text_facts.py        # facts-only reading: filler/clickbait removal, post_facts()
 │   ├── media_bias.py        # AllSides outlet bias lookup by domain or name
 │   ├── media_ownership.py   # Wikidata outlet owners: same-owner outlets count once, conflict note
@@ -68,10 +68,11 @@ Claude-OSINT/
 ├── agents/
 │   ├── __init__.py          # invoke_structured, JSON repair, wrap_untrusted, detect_injection, http_get
 │   ├── context_agent.py     # situation analysis: post type, image role, which checks run
-│   ├── forensics_agent.py   # ELA + 2D-FFT + ViT (+ calibration) + EXIF/C2PA + platform fingerprint
+│   ├── forensics_agent.py   # 2D-FFT + ViT (+ calibration) + EXIF/C2PA + platform fingerprint
 │   ├── osint_agent.py       # fact-checked images, Serper Lens, web/news/GDELT search, ORB, Wayback
 │   ├── osint_graph.py       # OSINT subgraph: shared plan, parallel steps, image or text merge
 │   ├── text_osint.py        # OSINT on the text: same-story reports, coverage, post link origin
+│   ├── temp_share.py        # one-minute public link for an uploaded image, with the user's consent only
 │   ├── image_text.py        # EasyOCR (ar/en): watermarks, channel names, visible dates
 │   ├── claim_agent.py       # statements vs Fact Check Tools and news; people vs Wikidata
 │   └── decision.py          # red team, rule-based matrix decision, report writer
@@ -163,7 +164,7 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
 **Stage 0 — ingestion, security, cache**
 - `MediaIngestor` reads raw EXIF *first*, then re-encodes the image to a clean copy
   (strips embedded payloads). All later stages use the clean copy; forensics also gets the
-  original bytes, because re-encoding destroys ELA and FFT signals.
+  original bytes, because re-encoding destroys the FFT signal.
 - `detect_injection` (pattern-based, in `agents/__init__.py`) screens the claim, EXIF strings
   and fetched web text for injected instructions. A fuller `core/security_guard.py` is not built.
 - `ForensicCacheManager` computes the image pHash and a multilingual sentence embedding
@@ -190,16 +191,22 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
   Skipped checks are "not relevant", not missing evidence.
 
 **Stage 1 — parallel fan-out** (four agents in the same LangGraph superstep)
-- `forensics_agent`: ELA, 2D-FFT spectral analysis, a ViT AI-image classifier from
+- `forensics_agent`: 2D-FFT spectral analysis, a ViT AI-image classifier from
   Hugging Face, EXIF/C2PA inspection, and a platform fingerprint (JPEG quality from the
-  quantisation tables, platform resize sizes, missing EXIF). Output numeric scores plus the
-  ELA image for the UI.
+  quantisation tables, platform resize sizes, missing EXIF). Output numeric scores. ELA was
+  removed on 2026-12-18 at the owner's request (PIPELINE_VERSION 12): local edits are found by
+  comparing the image with an older copy (below).
 - `osint_agent`: published fact-checks of the same image (Fact Check Tools image search for
   public URLs, then the local archive), Serper Lens only when no fact-check matched, bilingual
   web/news search, GDELT news ±7 days around the claimed date, extra queries from text read in
   the image (EasyOCR). Matches are confirmed by pHash or ORB (crop/mirror) and dated by the page
   date (htmldate) and Wayback. Output the earliest known appearance date, source links,
-  `is_recycled`. It runs as a LangGraph subgraph (`agents/osint_graph.py`) inside the one OSINT
+  `is_recycled`. The earliest copy dated before the post (else an undated copy, never a later one) is
+  aligned onto the post with ORB and compared region by region (`compare_with_copy` in
+  `core/image_match.py`, replacing ELA): a content region that differs is `copy_region_altered`
+  (strong with a dated copy), text-only differences `copy_text_altered`, edge overlays (logos,
+  caption bars) nothing. The UI frames the regions and slides between the post and the copy.
+  No copy found means "unknown", never "not edited". It runs as a LangGraph subgraph (`agents/osint_graph.py`) inside the one OSINT
   node: one shared search plan, then Arabic search, English search, GDELT, image text and
   fact-check/Lens in parallel, then a merge that downloads and dates candidates in a thread pool
   (`http_get` keeps its per-host delay). Without the image check the same subgraph runs the text
@@ -220,7 +227,7 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
   `agents/decision.py` reads the three answers from the matrix for the UI and the report.
 - `red_team_agent` proposes an alternative explanation for each moderate/strong item behind
   the leading hypothesis. It downgrades an item one step only when the alternative is grounded
-  in another item of an allowed kind (for example platform recompression explains ELA noise).
+  in another item of an allowed kind (for example publisher text explains a text-only difference from an older copy).
   When such a grounding item exists the downgrade is applied by rule even if the model did not
   cite it, so the outcome does not depend on the model (amendment 8, 2026-12-15).
 - `decision_agent` computes the verdict and confidence from the matrix with the fixed rules;
@@ -309,8 +316,7 @@ it is itself a signal about the post.
 be parsed with regex. The free OpenRouter models are weaker at this, so validate and
 retry once with the validation error before marking the call failed.
 
-**Weak evidence is labeled weak.** Missing EXIF, a uniform ELA map from recompression
-and a mid-range ViT score are not proof of anything. Reports state confidence and what
+**Weak evidence is labeled weak.** Missing EXIF and a mid-range ViT score are not proof of anything. Reports state confidence and what
 the evidence cannot show. Forensic scores are probabilities, and the Arabic report must
 say so. The AI-generation estimate comes from one source (the ViT score, else the vision
 model); never blend scores with hand-picked weights. The ViT score counts as more than weak
@@ -325,8 +331,11 @@ only when a confirmed match predates the claimed event. No confirmed match means
 "unknown", never "not recycled". Likewise a copy telling another story is strong evidence
 only when it is dated before the post; an undated copy is weak and a later copy is no
 evidence (someone else reused the photo). Fact Check Tools image search and Serper Lens need a public
-image URL; uploaded files are never re-hosted publicly (privacy), so for them only the local
-fact-check archive and text searches run, and the report says so. Serper runs only when no
+image URL; uploaded files are never re-hosted publicly without consent (privacy), so for them only the
+local fact-check archive and text searches run, and the report says so. With the form's consent
+box (owner's decision, 2026-12-18; off by default, uploads with the image check only) a copy
+without metadata is put on tmpfiles.org for 60 s and searched with Serper Lens
+(`agents/temp_share.py`); its address never enters the report or the logs. Serper runs only when no
 published fact-check matched, to save its limited credit. Keys go in request headers, never
 in URLs, logs or disk caches; a service that takes its key in the URL is not used.
 Benchmark runs pass the case's own fact-check URLs in `excluded_sources`, and the archive
@@ -407,6 +416,14 @@ Known facts and limits:
 - Dropped services, logged in `EVIDENCE_RULES.md`: NASA FIRMS (key in the URL), Overpass
   (timeouts; Nominatim instead).
 - The owner discussed pivoting to verifying scientific claims; no decision was made.
+- Older-copy comparison trials (2026-12-18; five Wikimedia Commons news photos, each posted as
+  a WhatsApp-style recompressed copy and as a copy with a patch of another photo spliced in,
+  uploaded with an Arabic claim): the comparison alone is right 10/10 against the original.
+  End to end, OSINT found a confirmed copy in only 2 of 12 runs, because uploads get no reverse
+  image search; one of the two was a different photo of the same scene that ORB had accepted as
+  a crop, and the comparison refused it (`too_different`). No run produced a false accusation,
+  and no edited post was caught end to end. The old ELA flagged none of the 10 (0/5 edits after
+  recompression), so ELA was not restored. Weak point: finding the copy, not comparing it.
 
 - The owner's connection exits through a datacenter/VPN IP (Datacamp Limited, US): Groq and
   DuckDuckGo block it, and Wikimedia sometimes returns 429.

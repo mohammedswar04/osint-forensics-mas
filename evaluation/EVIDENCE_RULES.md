@@ -91,7 +91,8 @@ when the grounding item exists and the pair is allowed here:
 
 | Challenged kind | Allowed grounding kinds |
 |---|---|
-| `ela_outliers` | `platform_recompression`, `text_in_image` |
+| `ela_outliers` | `platform_recompression`, `text_in_image` (removed with ELA, amendment 10) |
+| `copy_text_altered` | `text_in_image` (amendment 10) |
 | `ai_score_above_threshold` | `platform_recompression` |
 | `earlier_copy_predates_event`, `earlier_copy_different_story` | `partial_match` (the copy matched only as a crop) |
 | `landmark_found`, `statement_supported` | none |
@@ -234,3 +235,47 @@ Every change is listed with its date and whether any benchmark result had been s
      body, state-owned or owned by a state fund, or a political party, and the post names that
      same party. Ownership is context only: it is not a bias rating, never changes an item's
      strength or stance, the verdict or the risk score. (PIPELINE_VERSION 11.)
+  10. **Comparison with an older copy replaces ELA (2026-12-18, benchmark results not seen).**
+      At the owner's request Error Level Analysis is removed from the forensics agent and the
+      `ela_outliers` kind (and its red-team pairs) is dropped. In its place OSINT compares the
+      post's image with a copy it confirmed (pHash or ORB): the earliest copy dated before the
+      post's own date (not the claimed event date: a copy from the event day is still older than
+      a post shared later) is chosen; without one, an undated copy;
+      a copy dated after the post is never used. The copy is aligned onto the post with ORB
+      keypoints (similarity transform, mirrored if needed), both are blurred, the copy's colours
+      are matched to the post's, and the per-pixel Lab distance (tolerating a 2-pixel shift) is
+      thresholded at max(28, median + 6 robust deviations). Changed regions of at least 0.4 % of
+      the compared area are kept; a region touching an edge and no deeper than 22 % of the frame
+      is an overlay (logo, caption bar); one at least 30 % covered by text read in the image
+      (OCR) is a text region; the rest are content regions. More than 35 % changed means the two
+      are not one photo with a local edit, and no item is made. Source `osint`:
+
+      | Kind | When | Strength | AUTH | OOC | DM | AI | FC |
+      |---|---|---|---|---|---|---|---|
+      | `copy_region_altered` | at least one content region differs | strong with a copy dated before the post, weak with an undated copy | − | − | + | − | 0 |
+      | `copy_text_altered` | only text regions differ | moderate (dated copy) / weak (undated) | − | 0 | + | 0 | 0 |
+      | `copy_unaltered` | no content or text region differs, copy dated before the post | weak | 0 | 0 | − | 0 | 0 |
+
+      `copy_region_altered` is inconsistent with Out-of-Context and AI-Generated because the
+      hypotheses are exclusive: an older photo whose content was changed is classified as
+      Digitally Manipulated even though it is also older than the event (otherwise
+      `earlier_copy_predates_event` and this item would tie). Red team: `copy_text_altered` may be
+      downgraded when `text_in_image` exists (publisher text or logo); `copy_region_altered` has
+      no grounding pair. No copy found is "unknown", never evidence of an unedited image.
+      (PIPELINE_VERSION 12.)
+  11. **An edit needs two copies that agree (2026-12-18, benchmark results not seen).** Uploaded
+      images can now be searched with Google Lens (with the user's consent), so many copies are
+      found instead of none, and a live trial wrongly called a genuine Notre-Dame photo Digitally
+      Manipulated: the oldest copy had been colour-graded by the site that published it, while
+      four other copies matched the post. The trial photos are not benchmark cases.
+      (a) Every confirmed copy not dated after the post is compared. If at least one matches the
+      post's content, a difference in another is a disagreement between copies: status
+      `copies_disagree`, no item, neither for nor against an edit.
+      (b) `copy_region_altered` is strong only when copies on at least two sites differ from the
+      post in the same region (boxes overlapping by half of the smaller one) and the compared
+      copy is dated before the post; with one site it is moderate; undated it stays weak.
+      (c) An ORB-only match (pHash distance above 8) whose frame mostly differs after alignment
+      (`too_different`) is another shot of the same scene, not a copy. It is dropped before
+      dating, so it no longer supports "an earlier copy exists" either.
+      Cost: a widely re-shared edited photo, whose edited copies also match the post, gives
+      `copies_disagree` instead of an accusation. (PIPELINE_VERSION 13.)

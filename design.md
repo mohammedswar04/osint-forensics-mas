@@ -16,7 +16,7 @@ core/evidence.py          EvidenceItem, RULES (strength + stance), GROUNDING, ex
 core/factcheck_archive.py local archive of fact-checked images (pHash), benchmark exclusions
 core/image_match.py       confirm_match(): ORB + RANSAC, full / crop / mirror
 agents/context_agent.py   situation analysis and routing rules
-agents/forensics_agent.py ELA, FFT, ViT classifier (+ calibration), EXIF/C2PA, platform fingerprint
+agents/forensics_agent.py FFT, ViT classifier (+ calibration), EXIF/C2PA, platform fingerprint
 agents/osint_agent.py     fact-checked images, Serper Lens, web/news/GDELT search, pHash/ORB, page date, Wayback
 agents/image_text.py      EasyOCR (ar/en) text and dates visible in the image
 core/text_facts.py        clean_text() filler/clickbait removal; post_facts() for the agents
@@ -148,7 +148,12 @@ When `SERPER_API_KEY` is set and the image came from a URL (`source_metadata.dow
 `reverse_image_search` POSTs to `https://google.serper.dev/lens` (key in the `X-API-KEY`
 header, 3 credits per search) and keeps up to 20 `organic` matches with an image. These go
 first in the candidate list and are confirmed by pHash like every other candidate. Uploads have
-no public URL, so the search is reported `unavailable`; errors carry only the HTTP status. The
+no public URL, so without consent the search is reported `unavailable`. With
+`reverse_search_consent` (form box, uploads with the image check only) `agents/temp_share.py`
+uploads a metadata-free copy (longest side 1600 px, random name) to tmpfiles.org with a 60 s
+lifetime, checks that the link serves the image before spending credit, and returns it to the
+search; the host deletes the file and `image_report` records `link_removed`. The address never
+enters the report. A cached run without a reverse search does not answer a consented request; errors carry only the HTTP status. The
 report's `reverse_search` field records `completed`, `failed` or `unavailable` with an Arabic
 reason. Manual links (Google Lens, Yandex, TinEye, Bing) are built in
 `exporter/pdf_generator.reverse_search_links` and are not evidence.
@@ -222,7 +227,8 @@ Defined in `core/state.py` as `TypedDict` with `total=False` (nodes return parti
 | `claim_text`          | `str`                        | ingestion         | User claim, or derived from OpenGraph. |
 | `language`            | `Literal['ar', 'en']`        | ingestion         | 30% Arabic-letter threshold. |
 | `image_path`          | `str`                        | ingestion         | Clean pixel-only PNG copy. |
-| `ela_image_path`      | `Optional[str]`              | forensics         | ELA visualization for the UI. |
+| `diff_image_path`     | `Optional[str]`              | osint             | Post image with the regions that differ from an older copy framed. |
+| `copy_image_path`     | `Optional[str]`              | osint             | That older copy aligned onto the post's frame (comparison slider). |
 | `image_phash`         | `Optional[str]`              | cache             | 64-bit pHash as 16 hex characters. |
 | `cache_hit`           | `bool`                       | cache             | |
 | `raw_exif`            | `Dict[str, Any]`             | ingestion         | See 3.5. |
@@ -268,7 +274,7 @@ These are required by the rules in `CLAUDE.md` and were added deliberately:
 
 | Key                   | Type                                  | Why |
 |-----------------------|---------------------------------------|-----|
-| `original_image_path` | `str`                                 | Forensics needs the original bytes; re-encoding destroys ELA/FFT signals. |
+| `original_image_path` | `str`                                 | Forensics needs the original bytes; re-encoding destroys the FFT signal. |
 | `source_metadata`     | `Dict[str, Any]`                      | OpenGraph title, description, `article:published_time`, scraper used, candidate image URLs. The publication time is OSINT evidence. |
 | `is_demo_fixture`     | `bool`                                | Marks seeded illustrative cases so the UI and evaluation can exclude them. |
 | `errors`              | `Annotated[List[str], operator.add]`  | Merged across parallel nodes. |

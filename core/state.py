@@ -51,7 +51,9 @@ VERDICT_VALUES: tuple[str, ...] = tuple(v.value for v in Verdict)
 # 10 = image check on request, OSINT on the text without it, OSINT split into parallel
 #      sub-agents, Gemini JSON mode for structured calls (2026-12-15).
 # 11 = independent outlets counted by owner (Wikidata ownership), owner shown in the report (2026-12-17).
-PIPELINE_VERSION = "11"
+# 13 = the edit finding needs two sites showing the same difference, another shot of the same
+#      scene is no longer a copy, reverse search of uploads with consent (2026-12-18).
+PIPELINE_VERSION = "13"
 
 
 class FinalVerdict(TypedDict):
@@ -77,7 +79,8 @@ class InvestigationState(TypedDict, total=False):
     claim_text: str
     language: Language
     image_path: str
-    ela_image_path: Optional[str]
+    diff_image_path: Optional[str]   # post image with the regions that differ from an older copy framed
+    copy_image_path: Optional[str]   # that older copy aligned onto the post's frame
     image_phash: Optional[str]
     cache_hit: bool
     raw_exif: Dict[str, Any]
@@ -91,6 +94,9 @@ class InvestigationState(TypedDict, total=False):
     # Whether the user asked for the image to be checked (forensics and image OSINT). False: the
     # text alone is verified and OSINT traces the story instead of the image. Missing = True.
     image_check: bool
+    # The user agreed to publish the uploaded image on a short-lived public link so Google Lens
+    # can search for it. Missing = False: without consent an upload never leaves for an image host.
+    reverse_search_consent: bool
     # URLs whose findings must be ignored: a benchmark case's own fact-check, so the
     # evaluation cannot be answered by finding its source (see evaluation/README.md).
     excluded_sources: List[str]
@@ -181,7 +187,8 @@ def new_investigation_state(
         claim_text=claim_text,
         language=language,
         image_path=image_path,
-        ela_image_path=None,
+        diff_image_path=None,
+        copy_image_path=None,
         image_phash=None,
         cache_hit=False,
         raw_exif=raw_exif,

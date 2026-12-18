@@ -1,8 +1,9 @@
-"""Pixel forensics: provenance metadata, Error Level Analysis, 2D-FFT spectrum and a ViT
-AI-image classifier.
+"""Pixel forensics: provenance metadata, 2D-FFT spectrum and a ViT AI-image classifier.
 
-Every score here is a probability or a heuristic, never proof. Missing EXIF and a uniform
-ELA map are common after social-media recompression, so they are reported as weak evidence.
+Every score here is a probability or a heuristic, never proof. Missing EXIF is common after
+social-media recompression, so it is reported as weak evidence. Error Level Analysis was
+removed on 2026-12-18 at the owner's request: local edits are now found by comparing the image
+with an older copy found by OSINT (``core.image_match.compare_with_copy``).
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ import json
 import logging
 import os
 import threading
-from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -20,7 +20,7 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
 from agents import failed_report, invoke_structured
-from config import PROJECT_ROOT, get_settings
+from config import PROJECT_ROOT
 from core.state import InvestigationState
 
 logger = logging.getLogger(__name__)
@@ -30,10 +30,6 @@ AI_DETECTOR_ENABLED = os.getenv("AI_DETECTOR_ENABLED", "true").strip().lower() n
 # Written by evaluation/calibrate_forensics.py from a labelled image set kept apart from the benchmark.
 CALIBRATION_PATH = PROJECT_ROOT / "evaluation" / "calibration.json"
 
-ELA_QUALITY = 90
-ELA_BLOCK = 16
-ELA_ROBUST_Z = 3.5
-ELA_OUTLIER_RATIO_FOR_MAX = 0.20
 FFT_MAX_SIDE = 1024
 NATURAL_SPECTRAL_SLOPE = -2.0
 BYTES_SCANNED_FOR_MARKERS = 512 * 1024
@@ -63,9 +59,6 @@ _AI_SIGNATURES: Tuple[Tuple[str, str], ...] = (
 )
 _DIGITAL_SOURCE_TYPES = ("trainedalgorithmicmedia", "compositewithtrainedalgorithmicmedia", "algorithmicmedia")
 _EDITING_SOFTWARE = ("photoshop", "gimp", "lightroom", "affinity", "pixelmator", "snapseed", "picsart", "canva", "facetune")
-# 4-stop colour ramp (black -> blue -> red -> yellow) for the ELA heatmap.
-_HEAT_STOPS = np.array([0.0, 0.33, 0.66, 1.0])
-_HEAT_COLOURS = np.array([[0, 0, 0], [30, 64, 175], [220, 38, 38], [250, 204, 21]], dtype=np.float32)
 
 
 class VLMAIAssessment(BaseModel):
@@ -117,81 +110,6 @@ def _vit_score(image: Image.Image) -> Tuple[Optional[float], Optional[str], List
         return None, f"unrecognised labels: {[p['label'] for p in labels]}", labels
     score = ai_mass if ai_mass > 0.0 else 1.0 - real_mass
     return float(min(max(score, 0.0), 1.0)), None, labels
-
-
-# Error Level Analysis --------------------------------------------------------------------
-
-
-def _ela_heatmap(error: np.ndarray) -> Image.Image:
-    peak = float(error.max())
-    normalised = error / peak if peak > 0 else error
-    channels = [
-        np.interp(normalised, _HEAT_STOPS, _HEAT_COLOURS[:, c]).astype(np.uint8) for c in range(3)
-    ]
-    return Image.fromarray(np.stack(channels, axis=-1), mode="RGB")
-
-
-def error_level_analysis(source: Path, output_path: Path, quality: int = ELA_QUALITY) -> Dict[str, Any]:
-    """Re-save at ``quality``, measure the per-pixel difference and score blocky outliers."""
-    with Image.open(source) as opened:
-        source_format = opened.format or "unknown"
-        rgb = ImageOps.exif_transpose(opened).convert("RGB")
-    buffer = BytesIO()
-    rgb.save(buffer, format="JPEG", quality=quality)
-    buffer.seek(0)
-    with Image.open(buffer) as resaved_file:
-        resaved = resaved_file.convert("RGB")
-
-    original = np.asarray(rgb, dtype=np.int16)
-    recompressed = np.asarray(resaved, dtype=np.int16)
-    error = np.abs(original - recompressed).max(axis=2).astype(np.float32)
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    _ela_heatmap(error).save(output_path, format="JPEG", quality=92)
-
-    height = (error.shape[0] // ELA_BLOCK) * ELA_BLOCK
-    width = (error.shape[1] // ELA_BLOCK) * ELA_BLOCK
-    if height == 0 or width == 0:
-        raise ValueError("image is smaller than one ELA block")
-    blocks = (
-        error[:height, :width]
-        .reshape(height // ELA_BLOCK, ELA_BLOCK, width // ELA_BLOCK, ELA_BLOCK)
-        .mean(axis=(1, 3))
-    )
-    median = float(np.median(blocks))
-    mad = float(np.median(np.abs(blocks - median)))
-    robust_z = 0.6745 * (blocks - median) / mad if mad > 1e-6 else np.zeros_like(blocks)
-    outlier_ratio = float((robust_z > ELA_ROBUST_Z).mean())
-    score = min(outlier_ratio / ELA_OUTLIER_RATIO_FOR_MAX, 1.0)
-    mean_error = float(error.mean())
-    is_jpeg = source_format in {"JPEG", "MPO"}
-
-    if not is_jpeg:
-        interpretation = (
-            f"الصورة الأصلية بصيغة {source_format} وليست JPEG، لذا فتحليل مستوى الخطأ ضعيف الدلالة "
-            "هنا ولا يُبنى عليه."
-        )
-    elif score >= 0.5:
-        interpretation = (
-            f"نحو {outlier_ratio:.0%} من كتل الصورة يختلف مستوى خطئها بوضوح عن بقية الصورة، وهو نمط "
-            "قد يشير إلى مناطق مُعدّلة أو ملصقة. قد ينتج أيضاً عن نصوص أو حواف حادة، فهو مؤشر لا دليل قاطع."
-        )
-    else:
-        interpretation = (
-            "مستوى الخطأ متجانس نسبياً عبر الصورة. هذا النمط يتسق مع صورة غير معدّلة أو مع إعادة ضغط "
-            "متكررة على منصات التواصل، ولا يثبت الأصالة وحده."
-        )
-    return {
-        "source_format": source_format,
-        "quality": quality,
-        "mean_error": round(mean_error, 3),
-        "max_error": round(float(error.max()), 3),
-        "block_size": ELA_BLOCK,
-        "outlier_block_ratio": round(outlier_ratio, 4),
-        "tampering_score": round(score, 3),
-        "reliable": is_jpeg,
-        "interpretation_ar": interpretation,
-    }
 
 
 # Spectral analysis -----------------------------------------------------------------------
@@ -471,18 +389,13 @@ def _calibration_view(vit: Optional[float]) -> Dict[str, Any]:
     }
 
 
-def _summary_ar(ela: Dict[str, Any], ai_probability: Optional[float], provenance: Dict[str, Any]) -> str:
+def _summary_ar(ai_probability: Optional[float], provenance: Dict[str, Any]) -> str:
     estimate = (
         f"احتمال التوليد بالذكاء الاصطناعي المقدّر: {ai_probability:.0%} (تقدير احتمالي)."
         if ai_probability is not None
         else "لا يتوفر تقدير لاحتمال التوليد بالذكاء الاصطناعي."
     )
-    parts = [
-        estimate,
-        f"مؤشر التلاعب من تحليل مستوى الخطأ: {ela['tampering_score']:.0%}"
-        + ("" if ela["reliable"] else " (ضعيف الدلالة لأن الصورة ليست JPEG)")
-        + ".",
-    ]
+    parts = [estimate]
     if provenance["ai_generator_signatures"]:
         parts.append("وُجدت في الملف تواقيع أدوات توليد: " + "، ".join(provenance["ai_generator_signatures"]) + ".")
     if provenance["digital_source_type"]:
@@ -491,19 +404,17 @@ def _summary_ar(ela: Dict[str, Any], ai_probability: Optional[float], provenance
 
 
 def forensics_agent(state: InvestigationState) -> Dict[str, Any]:
-    """LangGraph node: pixel forensics on the original bytes (re-encoding destroys ELA/FFT)."""
+    """LangGraph node: pixel forensics on the original bytes (re-encoding destroys the FFT signal)."""
     try:
         clean_path = Path(state["image_path"])
         original_value = state.get("original_image_path") or ""
         original_path = Path(original_value) if original_value and Path(original_value).is_file() else clean_path
-        case_dir = get_settings().temp_workspace_path / state["case_id"]
-        ela_path = case_dir / "ela_heatmap.jpg"
         raw_exif: Dict[str, Any] = state.get("raw_exif") or {}
 
-        ela = error_level_analysis(original_path, ela_path)
         with Image.open(original_path) as opened:
+            source_format = opened.format or "unknown"
             working = ImageOps.exif_transpose(opened).convert("RGB")
-        spectral = spectral_analysis(working, source_is_jpeg=ela["source_format"] in {"JPEG", "MPO"})
+        spectral = spectral_analysis(working, source_is_jpeg=source_format in {"JPEG", "MPO"})
         vit_score, vit_error, vit_labels = _vit_score(working)
 
         vlm_score: Optional[float] = None
@@ -522,7 +433,7 @@ def forensics_agent(state: InvestigationState) -> Dict[str, Any]:
 
         report: Dict[str, Any] = {
             "status": "completed",
-            "ela": ela,
+            "source_format": source_format,
             "spectral": spectral,
             "ai_detection": {
                 "vit_model": AI_DETECTOR_MODEL,
@@ -538,12 +449,11 @@ def forensics_agent(state: InvestigationState) -> Dict[str, Any]:
                 "calibration": calibration,
             },
             "ai_probability": None if ai_probability is None else round(float(ai_probability), 4),
-            "tampering_score": ela["tampering_score"],
             "provenance": provenance,
             "exif": exif,
             "platform": platform,
             "confidence": confidence,
-            "summary": _summary_ar(ela, ai_probability, provenance),
+            "summary": _summary_ar(ai_probability, provenance),
             "limitations_ar": (
                 "كل الدرجات احتمالية وغير حاسمة منفردة. التحليل الجنائي للبكسل لا يكشف إعادة استخدام صورة "
                 "حقيقية في سياق مختلف، ومصنّف الصور قد يخطئ مع الصور شديدة الضغط أو المعالجة."
@@ -552,13 +462,12 @@ def forensics_agent(state: InvestigationState) -> Dict[str, Any]:
         evidence = [
             f"forensics: ai_probability={report['ai_probability']} via {method} "
             f"(calibrated threshold: {calibration.get('threshold', 'none')})",
-            f"forensics: ELA tampering_score={ela['tampering_score']:.2f} (reliable={ela['reliable']})",
         ]
         if provenance["ai_generator_signatures"]:
             evidence.append("forensics: generator signatures " + ", ".join(provenance["ai_generator_signatures"]))
         if provenance["c2pa_present"]:
             evidence.append("forensics: C2PA markers present (signature not verified)")
-        return {"ela_image_path": str(ela_path), "forensics_report": report, "evidence_log": evidence}
+        return {"forensics_report": report, "evidence_log": evidence}
     except Exception as exc:
         logger.exception("Forensics agent failed")
         return {

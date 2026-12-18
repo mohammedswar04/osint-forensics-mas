@@ -245,6 +245,7 @@ def start_job(
     use_red_team: bool,
     refresh_cache: bool,
     image_check: bool = False,
+    reverse_search_consent: bool = False,
 ) -> Job:
     """Ingest the input now (so input errors surface in the form) and run the graph in a thread.
 
@@ -265,6 +266,8 @@ def start_job(
         raise ValueError(ingestion_error_message(url, exc)) from exc
     state["user_image_role"] = image_role or None  # type: ignore[typeddict-unknown-key]
     state["image_check"] = image_check
+    # Consent is for an uploaded image that will be checked; a link post already has a public image.
+    state["reverse_search_consent"] = reverse_search_consent and image_check and upload_path is not None
     job = Job(job_id=uuid.uuid4().hex, use_red_team=use_red_team)
     job.nodes = {n: "pending" for n in graph_node_names(use_red_team)}
     job.nodes[CACHE_NODE] = "running"

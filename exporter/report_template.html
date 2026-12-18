@@ -306,20 +306,20 @@ ul.plain li { margin-bottom: 2pt; }
 <table class="images">
   <tr>
     <td>
-      {% if images.original_uri %}
-      <img src="{{ images.original_uri }}" alt="الصورة الأصلية">
+      {% if images.diff_uri or images.original_uri %}
+      <img src="{{ images.diff_uri or images.original_uri }}" alt="الصورة الأصلية">
       {% else %}
       <div class="no-image">لا تتوفر الصورة الأصلية في هذه القضية</div>
       {% endif %}
-      <div class="caption">الصورة الأصلية (نسخة العمل المنقّاة)</div>
+      <div class="caption">صورة المنشور{% if images.diff_uri %} (المناطق المختلفة عن النسخة الأقدم مؤطّرة){% endif %}</div>
     </td>
     <td>
-      {% if images.ela_uri %}
-      <img src="{{ images.ela_uri }}" alt="خريطة تحليل مستوى الخطأ">
+      {% if images.copy_uri %}
+      <img src="{{ images.copy_uri }}" alt="النسخة الأقدم بعد المحاذاة">
       {% else %}
-      <div class="no-image">لا تتوفر خريطة تحليل مستوى الخطأ</div>
+      <div class="no-image">لا تتوفر نسخة أقدم للمقارنة</div>
       {% endif %}
-      <div class="caption">خريطة تحليل مستوى الخطأ (ELA)</div>
+      <div class="caption">النسخة الأقدم بعد محاذاتها{% if comparison.copy_date %} ({{ comparison.copy_date }}){% endif %}</div>
     </td>
   </tr>
 </table>
@@ -328,15 +328,15 @@ ul.plain li { margin-bottom: 2pt; }
   <tr>
     <td><div class="fig-value">{{ forensics.ai_probability_pct if forensics.ai_probability_pct is not none else "—" }}{% if forensics.ai_probability_pct is not none %}%{% endif %}</div>
         <div class="fig-label">احتمال التوليد بالذكاء الاصطناعي (تقدير احتمالي)</div></td>
-    <td><div class="fig-value">{{ forensics.tampering_pct if forensics.tampering_pct is not none else "—" }}{% if forensics.tampering_pct is not none %}%{% endif %}</div>
-        <div class="fig-label">مؤشر التلاعب من تحليل مستوى الخطأ</div></td>
+    <td><div class="fig-value">{{ comparison.status_ar or "—" }}</div>
+        <div class="fig-label">المقارنة مع النسخة الأقدم</div></td>
     <td><div class="fig-value">{{ "نعم" if forensics.c2pa_present else "لا" }}</div>
         <div class="fig-label">بيانات اعتماد المحتوى C2PA</div></td>
   </tr>
 </table>
 {% if forensics.method %}<p class="small muted">طريقة التقدير: <span class="ltr">{{ forensics.method }}</span></p>{% endif %}
 {% if forensics.calibration_note %}<p class="small muted">المعايرة: {{ forensics.calibration_note }}</p>{% endif %}
-{% if forensics.ela_note %}<p class="small"><b>تحليل مستوى الخطأ:</b> {{ forensics.ela_note }}</p>{% endif %}
+{% if comparison.summary %}<p class="small"><b>المقارنة مع النسخة الأقدم:</b> {{ comparison.summary }}</p>{% endif %}
 {% if forensics.spectral_note %}<p class="small"><b>التحليل الطيفي:</b> {{ forensics.spectral_note }}</p>{% endif %}
 {% if forensics.c2pa_note %}<p class="small"><b>بيانات الاعتماد:</b> {{ forensics.c2pa_note }}</p>{% endif %}
 {% if forensics.signatures %}
@@ -408,6 +408,7 @@ ul.plain li { margin-bottom: 2pt; }
   </tbody>
 </table>
 {% endif %}
+{% if osint.reverse_search_ar %}<p class="small"><b>البحث العكسي بالصورة:</b> {{ osint.reverse_search_ar | join(" ") }}</p>{% endif %}
 {% if osint.summary %}<p class="small"><b>الخلاصة:</b> {{ osint.summary }}</p>{% endif %}
 {% if osint.limitations %}<p class="small muted"><b>حدود التحليل:</b> {{ osint.limitations }}</p>{% endif %}
 </div>

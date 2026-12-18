@@ -16,7 +16,8 @@
       var visible = panel.dataset.panel.split(" ").indexOf(mode) !== -1;
       panel.hidden = !visible;
       if (visible && animate && motion) {
-        gsap.from(panel.children, { opacity: 0, y: 22, duration: 0.5, ease: "power3.out", stagger: 0.05 });
+        // fromTo, not from: switching tabs again mid-animation must still end fully visible.
+        gsap.fromTo(panel.children, { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out", stagger: 0.05, overwrite: true });
       }
     });
     var url = new URL(window.location.href);
@@ -39,6 +40,20 @@
   });
   var initial = Array.prototype.find.call(tabs, function (t) { return t.getAttribute("aria-selected") === "true"; });
   show(initial ? initial.dataset.mode : "url", false);
+
+  // Publishing the image is asked only when it will be checked; unticking the check withdraws it.
+  var imageCheck = bench.querySelector('input[name="image_check"]');
+  var consentRow = bench.querySelector(".consent-check");
+  if (imageCheck && consentRow) {
+    var consent = consentRow.querySelector("input");
+    var syncConsent = function () {
+      consentRow.hidden = !imageCheck.checked;
+      consent.disabled = !imageCheck.checked;
+      if (!imageCheck.checked) consent.checked = false;
+    };
+    imageCheck.addEventListener("change", syncConsent);
+    syncConsent();
+  }
 
   var drop = bench.querySelector(".drop");
   if (drop) {

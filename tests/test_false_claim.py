@@ -96,9 +96,9 @@ def test_three_questions_from_the_matrix() -> None:
 
 
 def test_three_questions_image_answers() -> None:
-    both = _ids([make_item("generator_signature", "forensics", "a"), make_item("ela_outliers", "forensics", "b")])
+    both = _ids([make_item("generator_signature", "forensics", "a"), make_item("copy_region_altered", "osint", "b")])
     assert three_questions(both, _state())["image_synthetic"]["answer"] == "ai_and_edited"
-    edited = _ids([make_item("ela_outliers", "forensics", "a")])
+    edited = _ids([make_item("copy_region_altered", "osint", "a")])
     assert three_questions(edited, _state())["image_synthetic"]["answer"] == "edited"
     old = _ids([make_item("earlier_copy_predates_event", "osint", "a")])
     assert three_questions(old, _state())["image_fits_post"]["answer"] == "contradicted"

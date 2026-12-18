@@ -15,7 +15,13 @@ if [ -f "$SECRETS_FILE" ]; then
     while IFS='=' read -r key value; do
         case "$key" in
             GEMINI_API_KEY|OPENROUTER_API_KEY|FACTCHECK_API_KEY|SERPER_API_KEY|APP_ACCESS_CODE|ADMIN_CODE)
-                value="${value%\"}"; value="${value#\"}"
+                value="${value%$'\r'}"; value="${value%\"}"; value="${value#\"}"
+                # A secret saved as "NAME=value" (the name pasted into the value field) reaches us
+                # as NAME="NAME=value"; Gemini then answers API_KEY_INVALID. Drop the repeated name.
+                if [ "${value#"$key="}" != "$value" ]; then
+                    value="${value#"$key="}"
+                    echo "NOTE: the $key secret starts with '$key='; fix its value in the GitHub settings." >&2
+                fi
                 if [ -z "${!key:-}" ] && [ -n "$value" ]; then export "$key=$value"; fi
                 ;;
         esac

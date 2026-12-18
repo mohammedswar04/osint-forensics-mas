@@ -290,12 +290,8 @@ def _item_line(item: EvidenceItem) -> str:
 # Fixed alternative explanations for grounded pairs (item kind, grounding kind). Used when the
 # model gives no grounded challenge, so a grounded downgrade never depends on the model's answer.
 RULE_ALTERNATIVES_AR: Dict[Tuple[str, str], str] = {
-    ("ela_outliers", "platform_recompression"): (
-        "إعادة ضغط الصورة على المنصات تُحدث تفاوتاً في مستوى الخطأ بين مناطقها يشبه آثار التعديل، "
-        "فلا تكفي مناطق تحليل مستوى الخطأ الشاذة وحدها دليلاً على التلاعب."
-    ),
-    ("ela_outliers", "text_in_image"): (
-        "النصوص والحواف الحادة في الصورة تُظهر مستوى خطأ مرتفعاً بطبيعتها، فقد تفسّر المناطق الشاذة."
+    ("copy_text_altered", "text_in_image"): (
+        "الاختلاف في مناطق نصوص فقط، وقد يكون كتابة أو شعاراً أضافته جهة ناشرة لا تعديلاً لمشهد الصورة."
     ),
     ("ai_score_above_threshold", "platform_recompression"): (
         "إعادة الضغط تغيّر الأنماط الدقيقة التي يعتمد عليها مصنّف التوليد، فترتفع درجته في صور حقيقية."
@@ -355,8 +351,8 @@ def red_team_agent(state: InvestigationState) -> Dict[str, Any]:
             "ROLE: Red team in an image-verification investigation. Your job is to prevent false conclusions.\n"
             f"{UNTRUSTED_NOTICE}\n\n"
             "For EACH challenged item below, give the most plausible alternative explanation (alternative_ar, "
-            "formal Arabic). Typical ones: messaging-platform recompression explains ELA noise; text or sharp edges "
-            "explain ELA outliers; a crop of a different photo explains a partial match; a search-engine date is "
+            "formal Arabic). Typical ones: messaging-platform recompression raises an AI-classifier score; text or a logo "
+            "added by a publisher explains a text-only difference from an older copy; a crop of a different photo explains a partial match; a search-engine date is "
             "not a publication date. If ANOTHER listed item directly supports your alternative, put its id in "
             "grounded_in; otherwise null. Do not invent findings and do not cite items that do not support you.\n\n"
             + wrap_untrusted("challenged_items", "\n".join(_item_line(i) for i in targets), 4000)

@@ -52,12 +52,13 @@ _TEXT_KEYS: tuple[str, ...] = (
     "claim_text",
     "language",
     "image_path",
-    "ela_image_path",
+    "diff_image_path",
+    "copy_image_path",
     "image_phash",
     "original_image_path",
 )
 # Chroma metadata cannot hold None; these keys round-trip "" back to None.
-_OPTIONAL_TEXT_KEYS: frozenset[str] = frozenset({"source_url", "ela_image_path", "image_phash"})
+_OPTIONAL_TEXT_KEYS: frozenset[str] = frozenset({"source_url", "diff_image_path", "copy_image_path", "image_phash"})
 # Complex fields serialized to JSON strings.
 _JSON_KEYS: tuple[str, ...] = (
     "raw_exif",
@@ -148,7 +149,9 @@ class ForensicCacheManager:
 
     # Lookup ----------------------------------------------------------------------------
 
-    def _find_match(self, phash: str, embedding: list[float], image_check: bool = True) -> Optional[CacheMatch]:
+    def _find_match(
+        self, phash: str, embedding: list[float], image_check: bool = True, reverse_search: bool = False
+    ) -> Optional[CacheMatch]:
         if self._collection.count() == 0:
             return None
         records = self._collection.get(include=["metadatas", "embeddings"])
@@ -186,11 +189,23 @@ class ForensicCacheManager:
             matched = (phash_ok and text_ok) if self.match_mode == "and" else (phash_ok or text_ok)
             if not matched:
                 continue
+            # The user agreed to a reverse image search: a run that had none cannot answer.
+            if reverse_search and not meta.get("is_demo_fixture") and not self._reverse_searched(meta):
+                continue
 
             candidate = CacheMatch(record_id, meta, distance, cosine)
             if best is None or self._rank(candidate) < self._rank(best):
                 best = candidate
         return best
+
+    @staticmethod
+    def _reverse_searched(meta: dict[str, Any]) -> bool:
+        """Whether the stored run did the reverse image search (or a fact-check made it needless)."""
+        try:
+            report = json.loads(str(meta.get("osint_report_json") or "{}"))
+            return (report.get("reverse_search") or {}).get("status") in {"completed", "skipped"}
+        except (json.JSONDecodeError, AttributeError):
+            return False
 
     @staticmethod
     def _rank(match: CacheMatch) -> tuple[int, float, float]:
@@ -203,7 +218,9 @@ class ForensicCacheManager:
             created = 0.0
         return (distance, -round(match.cosine_similarity, 4), -created)
 
-    def check_cache(self, image_path: Path, claim_text: str, image_check: bool = True) -> Optional[InvestigationState]:
+    def check_cache(
+        self, image_path: Path, claim_text: str, image_check: bool = True, reverse_search: bool = False
+    ) -> Optional[InvestigationState]:
         """Return the stored investigation with ``cache_hit=True``, or ``None`` on a miss.
 
         Makes no LLM or network call.
@@ -212,7 +229,7 @@ class ForensicCacheManager:
         image_path = Path(image_path)
         phash = self.compute_phash(image_path)
         embedding = self.embed_claim(claim_text)
-        match = self._find_match(phash, embedding, image_check)
+        match = self._find_match(phash, embedding, image_check, reverse_search)
         elapsed_ms = (time.perf_counter() - started) * 1000
         if match is None:
             logger.info("Cache miss (pHash=%s, %.1f ms)", phash, elapsed_ms)
@@ -221,9 +238,10 @@ class ForensicCacheManager:
         state = self._deserialize(match.metadata)
         state["cache_hit"] = True
         state["image_path"] = str(image_path)
-        ela_path = state.get("ela_image_path")
-        if ela_path and not Path(ela_path).is_file():
-            state["ela_image_path"] = None
+        for key in ("diff_image_path", "copy_image_path"):
+            path = state.get(key)
+            if path and not Path(path).is_file():
+                state[key] = None
         distance_text = "n/a" if match.hamming_distance is None else str(match.hamming_distance)
         state["evidence_log"] = list(state.get("evidence_log", [])) + [
             f"cache: served from stored case {match.record_id} "
@@ -367,7 +385,7 @@ class ForensicCacheManager:
     def save_case(self, record_id: str, title: str) -> str:
         """Copy a stored run into the saved-cases list and return the new id.
 
-        The image and ELA map are copied out of ``temp_workspace`` so the saved case keeps them.
+        The image, the framed difference image and the aligned older copy are copied out of ``temp_workspace`` so the saved case keeps them.
         """
         got = self._collection.get(ids=[record_id], include=["metadatas", "embeddings", "documents"])
         metadatas = got.get("metadatas") or []
@@ -377,7 +395,7 @@ class ForensicCacheManager:
         new_id = f"{SAVED_PREFIX}{uuid.uuid4().hex[:12]}"
         folder = self.storage_path / SAVED_FOLDER / new_id
         meta = dict(source)
-        for key in ("image_path", "ela_image_path", "original_image_path"):
+        for key in ("image_path", "diff_image_path", "copy_image_path", "original_image_path"):
             path = Path(str(source.get(key) or ""))
             if str(source.get(key) or "") and path.is_file():
                 folder.mkdir(parents=True, exist_ok=True)

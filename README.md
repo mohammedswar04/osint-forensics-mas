@@ -1,7 +1,7 @@
 # منصة التحقق الجنائي الرقمي · OSINT Forensics MAS
 
 نظام متعدد الوكلاء (مشروع تخرج) يتحقق من مصدر صورة إخبارية والادعاء المرافق لها. يبدأ بتحليل الموقف لفهم نوع المنشور وما يجب التحقق منه، ثم يشغّل الفحوص ذات الصلة فقط:
-- **التحليل الجنائي للصورة:** ELA، وFFT، ومصنّف ViT، وفحص EXIF/C2PA.
+- **التحليل الجنائي للصورة:** FFT، ومصنّف ViT، وفحص EXIF/C2PA، ومقارنة الصورة منطقةً منطقة بنسختها الأقدم التي تجدها المصادر المفتوحة (بدلاً من ELA).
 - **التتبع في المصادر المفتوحة:** بحث عربي وإنجليزي، ومطابقة بالبصمة pHash، وأرشيف Wayback.
 - **التحقق من نص الخبر:** يقرأ الحقائق فقط بعد حذف الكلمات الإضافية والمثيرة، ويطابقها بقواعد تدقيق الحقائق والأخبار.
 - **تحيّز القنوات:** تقييمات AllSides لتحيّز وسائل الإعلام (رخصة CC BY-NC 4.0) تدخل وزناً محدوداً في الحساب، ولا تحدد الحكم وحدها.
@@ -79,5 +79,6 @@ WeasyPrint needs the Pango/GTK system libraries. Without them the report downloa
 
 ## ملاحظات · Notes
 - فحص الصورة اختياري: ضع علامة على «افحص الصورة أيضاً» لتشغيله. دونه يُتحقق من النص وتُتتبَّع القصة في المصادر المفتوحة فقط، وهو أسرع. The image check is optional (box "افحص الصورة أيضاً", off by default); without it the text is verified and the story is traced by OSINT.
+- الصورة المرفوعة من الجهاز لا تُنشر إلا إذا وافقت: يظهر مع فحص الصورة مربع «أوافق على نشر الصورة مؤقتاً للبحث عنها» (مغلق في البداية). عند الموافقة تُرفع نسخة بلا بيانات وصفية إلى tmpfiles.org برابط عشوائي مدته 60 ثانية، ويُبحث بها في Google Lens عبر Serper (يلزم `SERPER_API_KEY`). An uploaded image is published only with your consent (box off by default): a metadata-free copy on a random tmpfiles.org link that expires after 60 seconds, searched with Google Lens through Serper.
 - كل الدرجات الجنائية تقديرات احتمالية وليست أحكاماً قاطعة.
 - الخطان العربيان Amiri وCairo في `exporter/fonts/` مرخّصان بـ SIL Open Font License، وملفا الرخصة مرفقان معهما.

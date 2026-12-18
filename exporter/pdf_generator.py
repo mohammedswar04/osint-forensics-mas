@@ -122,7 +122,6 @@ def _font_sources(embed: bool) -> Dict[str, Optional[str]]:
 
 
 def _forensics_context(report: Mapping[str, Any]) -> Dict[str, Any]:
-    ela = _as_dict(report.get("ela"))
     spectral = _as_dict(report.get("spectral")) or _as_dict(report.get("fft"))
     detection = _as_dict(report.get("ai_detection"))
     classifier = _as_dict(report.get("ai_classifier"))
@@ -131,7 +130,6 @@ def _forensics_context(report: Mapping[str, Any]) -> Dict[str, Any]:
     exif = _as_dict(report.get("exif"))
 
     ai_probability = report.get("ai_probability", classifier.get("ai_probability"))
-    tampering = report.get("tampering_score", ela.get("tampering_score"))
 
     exif_rows: List[Dict[str, str]] = []
     for anomaly in exif.get("anomalies") or []:
@@ -159,12 +157,9 @@ def _forensics_context(report: Mapping[str, Any]) -> Dict[str, Any]:
         "reason": report.get("reason"),
         "skip_reason": report.get("reason_ar") if report.get("status") == "skipped" else None,
         "ai_probability_pct": _pct(ai_probability),
-        "tampering_pct": _pct(tampering),
         "method": detection.get("method") or classifier.get("model"),
         "vit_available": detection.get("vit_available"),
         "calibration_note": _as_dict(detection.get("calibration")).get("note_ar"),
-        "ela_note": ela.get("interpretation_ar"),
-        "ela": ela,
         "spectral_note": spectral.get("interpretation_ar"),
         "spectral": spectral,
         "c2pa_present": bool(provenance.get("c2pa_present", legacy_c2pa.get("present", False))),
@@ -173,6 +168,36 @@ def _forensics_context(report: Mapping[str, Any]) -> Dict[str, Any]:
         "exif_rows": exif_rows,
         "summary": report.get("summary") or report.get("summary_ar"),
         "limitations": report.get("limitations_ar"),
+    }
+
+
+COMPARISON_STATUS_AR = {
+    "altered": "تختلف في منطقة من المحتوى",
+    "text_only": "تختلف في نصوص فقط",
+    "overlay_only": "الفرق في الحواف فقط (شعار أو شريط)",
+    "no_difference": "لا فرق في المحتوى",
+    "too_different": "لا تصلح للمقارنة (تختلف أغلب الصورة)",
+    "alignment_failed": "تعذّرت المحاذاة",
+    "too_small": "النسخة الأقدم صغيرة جداً",
+    "no_copy": "لم يُعثر على نسخة أقدم",
+    "copies_disagree": "النسخ المنشورة مختلفة فيما بينها",
+    "failed": "تعذّرت المقارنة",
+}
+
+
+def _comparison_context(comparison: Mapping[str, Any]) -> Dict[str, Any]:
+    """The region comparison with an older copy (replaces the ELA view)."""
+    status = str(comparison.get("status") or "")
+    regions = [_as_dict(r) for r in comparison.get("regions") or []]
+    return {
+        "status": status,
+        "status_ar": COMPARISON_STATUS_AR.get(status, ""),
+        "summary": comparison.get("summary_ar"),
+        "content_regions": sum(1 for r in regions if r.get("kind") == "content"),
+        "regions": len(regions),
+        "copy_url": _safe_url(comparison.get("copy_page_url")),
+        "copy_date": _date_text(comparison.get("copy_date")),
+        "dated_before": bool(comparison.get("copy_dated_before_post")),
     }
 
 
@@ -225,11 +250,31 @@ def _osint_context(report: Mapping[str, Any]) -> Dict[str, Any]:
         "search_matches": search_matches,
         "source_capture": _as_dict(report.get("source_url_first_capture")),
         "reverse_search": _as_dict(report.get("reverse_search")),
+        "reverse_search_ar": _reverse_search_text(_as_dict(report.get("reverse_search"))),
         "summary": report.get("summary") or report.get("summary_ar"),
         "limitations": report.get("limitations_ar"),
         "mode": report.get("mode") or "image",
         "story": _story_context(report) if report.get("mode") == "text" else None,
     }
+
+
+REVERSE_DONE_AR = "بُحث بالصورة نفسها في Google Lens."
+REVERSE_SHARED_AR = "نُشرت نسخة من الصورة برابط مؤقت بموافقتك، وبُحث بها في Google Lens."
+LINK_REMOVED_AR = "حُذفت النسخة من الرابط المؤقت، وتأكّد النظام من ذلك."
+LINK_PENDING_AR = "يحذف موقع الاستضافة النسخة تلقائياً بعد نحو دقيقة من نشرها، ولم يتأكّد النظام من الحذف بعد."
+
+
+def _reverse_search_text(reverse: Mapping[str, Any]) -> List[str]:
+    """Fixed sentences on the reverse search and what became of a temporarily published image."""
+    lines: List[str] = []
+    shared = bool(reverse.get("temporary_link"))
+    if reverse.get("status") == "completed":
+        lines.append(REVERSE_SHARED_AR if shared else REVERSE_DONE_AR)
+    elif reverse.get("reason_ar"):
+        lines.append(str(reverse["reason_ar"]))
+    if shared:
+        lines.append(LINK_REMOVED_AR if reverse.get("link_removed") is True else LINK_PENDING_AR)
+    return lines
 
 
 def _story_context(report: Mapping[str, Any]) -> Dict[str, Any]:
@@ -531,8 +576,10 @@ def build_report_context(state: Mapping[str, Any]) -> Dict[str, Any]:
         },
         "images": {
             "original_uri": _image_to_base64_uri(state.get("image_path")),
-            "ela_uri": _image_to_base64_uri(state.get("ela_image_path")),
+            "diff_uri": _image_to_base64_uri(state.get("diff_image_path")),
+            "copy_uri": _image_to_base64_uri(state.get("copy_image_path")),
         },
+        "comparison": _comparison_context(_as_dict(_as_dict(state.get("osint_report")).get("copy_comparison"))),
         "context": _context_view(_as_dict(state.get("case_context"))),
         "forensics": _forensics_context(_as_dict(state.get("forensics_report"))),
         "osint": _osint_context(_as_dict(state.get("osint_report"))),

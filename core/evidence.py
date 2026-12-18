@@ -43,7 +43,10 @@ RULES: Dict[str, Tuple[Strength, Tuple[Stance, Stance, Stance, Stance, Stance]]]
     "visible_date_before_event": ("moderate", ("-", "+", "0", "0", "0")),
     "generator_signature": ("strong", ("-", "-", "0", "+", "0")),
     "ai_score_above_threshold": ("moderate", ("-", "-", "0", "+", "0")),
-    "ela_outliers": ("moderate", ("-", "-", "+", "0", "0")),
+    # Comparison with an older copy found by OSINT (amendment 10; replaces ELA). Source "osint".
+    "copy_region_altered": ("strong", ("-", "-", "+", "-", "0")),
+    "copy_text_altered": ("moderate", ("-", "0", "+", "0", "0")),
+    "copy_unaltered": ("weak", ("0", "0", "-", "0", "0")),
     "statement_refuted_factcheck": ("strong", ("-", "0", "0", "0", "+")),
     "statement_refuted_news": ("moderate", ("-", "0", "0", "0", "+")),
     "statement_supported": ("weak", ("+", "0", "0", "0", "-")),
@@ -67,7 +70,7 @@ SAME_STORY_STANCE: Dict[str, Dict[str, Stance]] = {
 # Red-team grounding pairs: an item of the key kind may be downgraded only by an item of
 # one of these kinds.
 GROUNDING: Dict[str, Tuple[str, ...]] = {
-    "ela_outliers": ("platform_recompression", "text_in_image"),
+    "copy_text_altered": ("text_in_image",),
     "ai_score_above_threshold": ("platform_recompression",),
     "earlier_copy_predates_event": ("partial_match",),
     "earlier_copy_different_story": ("partial_match",),
@@ -231,6 +234,7 @@ def _osint_items(report: Dict[str, Any]) -> List[EvidenceItem]:
                 urls=[m.get("page_url", "") for m in partial],
             )
         )
+    items.extend(_copy_comparison_items(report.get("copy_comparison") or {}))
     image_text = report.get("image_text") or {}
     if image_text.get("texts"):
         items.append(
@@ -307,6 +311,46 @@ def _osint_items(report: Dict[str, Any]) -> List[EvidenceItem]:
     return items
 
 
+def _copy_comparison_items(comparison: Dict[str, Any]) -> List[EvidenceItem]:
+    """Items from the region comparison with older copies (EVIDENCE_RULES.md, amendments 10 and 11).
+
+    A difference says the post edited the photo only when the copy is dated before the post; with
+    an undated copy which came first is unknown, so the item is weak. It is strong only when
+    copies on two sites show the same difference; copies that disagree give no item.
+    """
+    status = comparison.get("status")
+    dated = bool(comparison.get("copy_dated_before_post"))
+    urls = [str(comparison.get("copy_page_url") or "")]
+    when = f"المنشورة في {comparison.get('copy_date')}" if dated else "غير المؤرّخة"
+    regions = comparison.get("regions") or []
+    if status == "altered":
+        count = sum(1 for r in regions if r.get("kind") == "content")
+        sites = int(comparison.get("agreeing_copies") or 1)
+        return [
+            make_item(
+                "copy_region_altered",
+                "osint",
+                f"بعد محاذاة الصورة مع نسختها الأقدم {when} تختلف في مناطق من المحتوى (عددها {count}، مؤطّرة في الصورة). "
+                f"عدد المواقع التي تُظهر الفرق نفسه: {sites}.",
+                urls=urls,
+                strength="weak" if not dated else "strong" if sites >= 2 else "moderate",
+            )
+        ]
+    if status == "text_only":
+        return [
+            make_item(
+                "copy_text_altered",
+                "osint",
+                f"تختلف الصورة عن نسختها الأقدم {when} في مناطق نصوص فقط (قد تكون كتابة أُضيفت أو غُيّرت).",
+                urls=urls,
+                strength=None if dated else "weak",
+            )
+        ]
+    if status in {"no_difference", "overlay_only"} and dated:
+        return [make_item("copy_unaltered", "osint", f"محتوى الصورة يطابق نسختها الأقدم {when} بعد المحاذاة.", urls=urls)]
+    return []
+
+
 def _forensics_items(report: Dict[str, Any]) -> List[EvidenceItem]:
     items: List[EvidenceItem] = []
     provenance = report.get("provenance") or {}
@@ -321,11 +365,6 @@ def _forensics_items(report: Dict[str, Any]) -> List[EvidenceItem]:
                 "forensics",
                 f"درجة مصنّف الصور المولّدة {report.get('ai_probability')} فوق العتبة المعايَرة {calibration.get('threshold'):.2f}.",
             )
-        )
-    ela = report.get("ela") or {}
-    if ela.get("reliable") and float(ela.get("tampering_score") or 0.0) >= 0.5:
-        items.append(
-            make_item("ela_outliers", "forensics", f"تحليل مستوى الخطأ يُظهر مناطق شاذة (مؤشر {ela.get('tampering_score'):.0%}).")
         )
     exif = report.get("exif") or {}
     if exif and not exif.get("present"):

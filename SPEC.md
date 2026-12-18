@@ -51,7 +51,7 @@ Three problems shape the design:
 | Actor                 | Role                                                                        |
 |-----------------------|-----------------------------------------------------------------------------|
 | Analyst (end user)    | Submits an image or URL plus a claim; reads the Arabic verdict and PDF.      |
-| Forensics agent       | ELA, 2D-FFT spectrum, ViT AI-image classifier, EXIF/C2PA inspection.         |
+| Forensics agent       | 2D-FFT spectrum, ViT AI-image classifier, EXIF/C2PA inspection (ELA removed 2026-12-18; edits are found by comparing with an older copy, see OSINT). |
 | Situation analyst     | Reads the post first: post type, role of the image, which checks apply.      |
 | OSINT agent           | Reverse image search (optional), bilingual web search, pHash-confirmed matches, Wayback first capture.|
 | Claim agent           | Checks the post's factual statements against fact-checks and news sources.   |
@@ -109,7 +109,7 @@ paste the text. The login page's own title and photo are never analysed as if th
 ### 3.2 Stage 0 — ingestion, security, cache
 
 1. A case workspace `temp_workspace/{case_id}/` is created.
-2. The original bytes are stored untouched (forensics needs them: re-encoding destroys ELA and
+2. The original bytes are stored untouched (forensics needs them: re-encoding destroys FFT and
    FFT signals).
 3. The image header is validated with Pillow `Image.verify()`; the file is reopened and all
    EXIF tags, including GPS and timestamps, are decoded into `raw_exif`.
@@ -165,7 +165,11 @@ date (with their AllSides rating), and when the post's own link first appeared. 
   confirmed by pHash, or by ORB keypoints when the copy is cropped or mirrored, before it
   counts; confirmed pages are dated by their own publication date and by Wayback. The UI also
   offers manual reverse-search links (Google Lens, Yandex, TinEye, Bing); their results are not
-  part of the verdict. Uploaded images are never re-hosted publicly. No face recognition.
+  part of the verdict. An uploaded image is published only with
+  the user's consent (box «أوافق على نشر الصورة مؤقتاً للبحث عنها», off by default, shown for
+  uploads with the image check on): a copy without metadata goes to tmpfiles.org under a random
+  link for 60 seconds so Google Lens can search for it, and the run then checks that the link is
+  dead. Without consent it is never re-hosted. No face recognition.
 - **Claim agent** extracts up to three checkable statements, searches the Google Fact Check
   Tools API and news, and labels each statement supported, refuted, mixed or unverified. It
   checks named people against Wikidata (a person shown acting after their recorded death). It
@@ -197,7 +201,7 @@ The rules are frozen in `evaluation/EVIDENCE_RULES.md`; any later change is logg
 2. **Red team.** For every moderate or strong item behind the leading hypothesis, the model
    proposes an alternative explanation. The item is downgraded one step only when the
    alternative is grounded in another item of an allowed kind (for example platform
-   recompression explains ELA outliers). Ungrounded challenges are recorded without effect.
+   publisher text explains a text-only difference from an older copy). Ungrounded challenges are recorded without effect.
    This node can be removed for the ablation study.
 3. **Decision.** For each hypothesis, the inconsistency score is the total weight of the items
    that contradict it. A guilty verdict needs a strong supporting item (or two moderate ones
@@ -224,7 +228,7 @@ by default.
 - `final_verdict.confidence` — float 0.0–1.0.
 - `final_verdict.detailed_arabic_report` — Modern Standard Arabic, right-to-left.
 
-The UI shows the live agent graph, original vs ELA, the AI-probability gauge, historical
+The UI shows the live agent graph, the post image with differing regions framed vs its aligned older copy, the AI-probability gauge, historical
 source links with reverse-search links, the claim check and the evidence matrix, and exports
 an Arabic report (PDF with WeasyPrint, standalone HTML when its system libraries are missing). English output is
 available for English claims (`language="en"`), but the detailed report is always

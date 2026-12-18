@@ -337,16 +337,21 @@ def _forensics_state() -> Dict[str, Any]:
     return {
         "forensics_report": {
             "status": "completed",
-            "ela": {"reliable": True, "tampering_score": 0.77},
             "exif": {"present": False},
             "platform": {"recompressed": True, "likely_platform_ar": "غير محددة"},
         },
-        "osint_report": {"status": "completed", "confirmed_matches": []},
+        "osint_report": {
+            "status": "completed",
+            "confirmed_matches": [],
+            "copy_comparison": {"status": "text_only", "copy_dated_before_post": True, "copy_date": "2020-01-01",
+                                "copy_page_url": "https://example.org/old", "regions": [{"kind": "text"}]},
+            "image_text": {"texts": ["قناة الأخبار"]},
+        },
         "claim_report": {"status": "completed", "claims": [], "wikidata_checks": []},
     }
 
 
-def test_red_team_downgrades_grounded_ela_even_when_the_model_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_red_team_downgrades_grounded_text_difference_even_when_the_model_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     import agents.decision as decision_mod
     from agents.decision import apply_challenges, red_team_agent
 
@@ -360,8 +365,8 @@ def test_red_team_downgrades_grounded_ela_even_when_the_model_fails(monkeypatch:
     assert challenge["rule_grounded"] is True and challenge["alternative_ar"]
     items = extract_evidence(state)
     outcome = apply_challenges(items, update["red_team_challenges"])
-    ela = next(i for i in items if i.kind == "ela_outliers")
-    assert ela.strength == "weak" and outcome[0]["accepted"] is True
+    text_diff = next(i for i in items if i.kind == "copy_text_altered")
+    assert text_diff.strength == "weak" and outcome[0]["accepted"] is True
 
 
 def test_red_team_without_grounding_item_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -370,7 +375,7 @@ def test_red_team_without_grounding_item_changes_nothing(monkeypatch: pytest.Mon
 
     monkeypatch.setattr(decision_mod, "invoke_structured", lambda *a, **k: RedTeamOutput(challenges=[]))
     state = _forensics_state()
-    state["forensics_report"]["platform"] = {"recompressed": False}
+    state["osint_report"]["image_text"] = {"texts": []}  # no text_in_image item to ground the downgrade
     assert red_team_agent(state)["red_team_challenges"] == []  # type: ignore[arg-type]
 
 

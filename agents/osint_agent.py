@@ -44,10 +44,11 @@ from agents import (
     invoke_structured,
     wrap_untrusted,
 )
+from agents import temp_share
 from agents.image_text import read_image_text, search_queries_from_text
 from config import get_settings
 from core import factcheck_archive
-from core.image_match import confirm_match
+from core.image_match import compare_with_copy, confirm_match
 from core.state import InvestigationState
 from core.text_facts import post_facts
 
@@ -507,15 +508,44 @@ def _public_image_url(state: InvestigationState) -> Optional[str]:
     return url if urlparse(url).scheme in {"http", "https"} else None
 
 
+def _search_with_temporary_link(image_path: Path) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Google Lens on an uploaded image the user agreed to publish for a minute.
+
+    ``_temporary_url`` is for :func:`_close_temporary_link` only; it never enters the report.
+    """
+    try:
+        url = temp_share.open_temporary_link(image_path)
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, temp_share.TemporaryShareError) else type(exc).__name__
+        return [], {"status": "failed", "reason_ar": f"تعذّر نشر الصورة مؤقتاً للبحث العكسي: {reason}"}
+    shared = {"temporary_link": True, "link_lifetime_s": temp_share.LIFETIME_S, "_temporary_url": url}
+    try:
+        results = reverse_image_search(url)
+    except Exception as exc:
+        return [], {"status": "failed", "reason_ar": f"تعذّر البحث العكسي: {exc}", **shared}
+    return results, {"status": "completed", "provider": "Google Lens (Serper.dev)", "results": len(results), **shared}
+
+
+def _close_temporary_link(reverse_status: Dict[str, Any]) -> Dict[str, Any]:
+    """Drop the temporary address from the status and record whether the host has deleted the image."""
+    status = dict(reverse_status)
+    url = status.pop("_temporary_url", None)
+    if url:
+        status["link_removed"] = temp_share.is_gone(url)
+    return status
+
+
 def _run_reverse_search(state: InvestigationState) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     image_url = _public_image_url(state)
     if not get_settings().serper_api_key:
         return [], {"status": "unavailable", "reason_ar": "لم يُضبط مفتاح Serper، فلم يُجرَ بحث عكسي آلي بالصورة."}
-    if image_url is None:
+    if image_url is None and not state.get("reverse_search_consent"):
         return [], {
             "status": "unavailable",
-            "reason_ar": "الصورة مرفوعة من الجهاز ولا رابط عاماً لها، والبحث العكسي الآلي يحتاج رابطاً عاماً للصورة.",
+            "reason_ar": "الصورة مرفوعة من الجهاز ولم يوافق المستخدم على نشرها مؤقتاً، فلم يُجرَ بحث عكسي آلي بها.",
         }
+    if image_url is None:
+        return _search_with_temporary_link(Path(state["image_path"]))
     try:
         results = reverse_image_search(image_url)
     except Exception as exc:
@@ -643,7 +673,7 @@ def _match_candidates(
             continue
         distance = int(imagehash.phash(image) - target)
         if distance <= MATCH_MAX_HAMMING:
-            matches.append({**candidate, "phash_distance": distance, "transform": "full"})
+            matches.append({**candidate, "phash_distance": distance, "transform": "full", "_image": image})
             continue
         if target_image is not None:
             try:
@@ -652,7 +682,9 @@ def _match_candidates(
                 logger.debug("ORB failed on %s: %s", candidate["image_url"], exc)
                 continue
             if orb["matched"]:
-                matches.append({**candidate, "phash_distance": distance, "transform": orb["transform"], "orb_inliers": orb["inliers"]})
+                matches.append(
+                    {**candidate, "phash_distance": distance, "transform": orb["transform"], "orb_inliers": orb["inliers"], "_image": image}
+                )
     return matches
 
 
@@ -742,6 +774,143 @@ def _date_matches(matches: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         )
     dated.sort(key=lambda m: m["earliest_date"] or "9999-12-31")
     return dated
+
+
+# Comparison with an older copy -------------------------------------------------------------
+
+_COMPARISON_AR = {
+    "altered": "تختلف صورة المنشور عن نسختها الأقدم في مناطق من محتواها (عددها {n}، مؤطّرة بالأحمر)، وهو مؤشر على تعديلها.",
+    "text_only": "تختلف صورة المنشور عن نسختها الأقدم في نصوص ظاهرة فقط، وقد تكون كتابة أو شعاراً أُضيف لاحقاً لا تعديلاً للمشهد.",
+    "overlay_only": "لا يختلف محتوى الصورة عن نسختها الأقدم؛ الفرق في حوافها فقط (شعار أو شريط نص أضافته جهة ناشرة).",
+    "no_difference": "طابقت صورة المنشور نسختها الأقدم بعد المحاذاة، ولم تظهر منطقة مختلفة في المحتوى.",
+    "too_different": "تختلف أغلب أجزاء الصورة عن النسخة الأقدم بعد المحاذاة، فلا تصلح المقارنة لتحديد منطقة معدّلة.",
+    "alignment_failed": "تعذّرت محاذاة صورة المنشور مع نسختها الأقدم، فلم تُجرَ المقارنة.",
+    "too_small": "النسخة الأقدم صغيرة جداً لمقارنة المناطق.",
+    "no_copy": "لم يُعثر على نسخة أقدم مؤرّخة للصورة، فلم تُجرَ مقارنة المناطق (هذا غير معروف، لا دليل على السلامة).",
+    "copies_disagree": "تختلف صورة المنشور عن نسخة أقدم في المنطقة المؤطّرة، لكنها تطابق نسخاً أخرى منشورة (عددها {same})، فقد يكون الناشر هو من عدّل نسخته. لا يُعدّ هذا دليلاً على تعديل الصورة ولا على سلامتها.",
+    "failed": "تعذّرت مقارنة الصورة بنسختها الأقدم.",
+}
+
+
+def pick_older_copy(matches: List[Dict[str, Any]], reference: Optional[date]) -> Tuple[Optional[Dict[str, Any]], bool]:
+    """The copy to compare with, and whether it is dated before ``reference`` (the post's date).
+
+    The earliest copy dated before the post comes first. Without one, an undated copy may be
+    compared (which came first is unknown, so the finding is weak). A copy dated after the post
+    is never used: if it differs, someone else edited the photo later.
+    """
+    dated_before = [
+        m for m in matches
+        if parse_date(m.get("earliest_date")) and (reference is None or parse_date(m["earliest_date"]) < reference)
+    ]
+    if dated_before:
+        return min(dated_before, key=lambda m: (m["earliest_date"], m.get("phash_distance", 99))), True
+    undated = [m for m in matches if not m.get("earliest_date")]
+    if undated:
+        return min(undated, key=lambda m: m.get("phash_distance", 99)), False
+    return None, False
+
+
+def compare_copies(
+    post_image: Image.Image, copy_images: Dict[str, Image.Image], text_boxes: List[List[float]]
+) -> Dict[str, Dict[str, Any]]:
+    """Region comparison of the post with every confirmed copy, keyed by the copy's image URL."""
+    compared: Dict[str, Dict[str, Any]] = {}
+    for url, image in copy_images.items():
+        try:
+            compared[url] = compare_with_copy(post_image, image, text_boxes=text_boxes)
+        except Exception as exc:
+            logger.warning("Copy comparison failed: %s", exc)
+            compared[url] = {"status": "failed", "regions": [], "reason": f"{type(exc).__name__}: {exc}"}
+    return compared
+
+
+def is_another_photo(match: Dict[str, Any], comparison: Dict[str, Any]) -> bool:
+    """An ORB-only match whose frame mostly differs once aligned: another shot of the same scene."""
+    return "orb_inliers" in match and comparison.get("status") == "too_different"
+
+
+def _same_region(a: List[float], b: List[float]) -> bool:
+    """Two boxes cover each other by at least half of the smaller one."""
+    width = min(a[2], b[2]) - max(a[0], b[0])
+    height = min(a[3], b[3]) - max(a[1], b[1])
+    if width <= 0 or height <= 0:
+        return False
+    return width * height >= 0.5 * min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+
+
+def _content_boxes(comparison: Dict[str, Any]) -> List[List[float]]:
+    return [r["box"] for r in comparison.get("regions") or [] if r["kind"] == "content"]
+
+
+def _agreeing_sites(chosen: Dict[str, Any], altered: List[Dict[str, Any]], compared: Dict[str, Dict[str, Any]]) -> int:
+    """Sites whose copy differs from the post in the same content region as the chosen copy."""
+    boxes = _content_boxes(compared[chosen["image_url"]])
+    return len(
+        {
+            (urlparse(m.get("page_url") or m["image_url"]).hostname or "").removeprefix("www.")
+            for m in altered
+            if any(_same_region(a, b) for a in boxes for b in _content_boxes(compared[m["image_url"]]))
+        }
+    )
+
+
+def compare_with_older_copy(
+    post_image: Image.Image,
+    matches: List[Dict[str, Any]],
+    copy_images: Dict[str, Image.Image],
+    reference: Optional[date],
+    *,
+    text_boxes: List[List[float]],
+    output_dir: Path,
+    compared: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Region-by-region comparison of the post's image with its confirmed copies (replaces ELA).
+
+    One differing copy proves little: its publisher may have graded or retouched it, or it may be
+    the next frame of a burst. So every copy not dated after the post is compared. When one of
+    them matches the post, a difference in another is a disagreement between copies, not a
+    finding; otherwise ``agreeing_copies`` counts the sites that show the same difference.
+    """
+    compared = compared or compare_copies(post_image, copy_images, text_boxes)
+    usable = [
+        m for m in matches
+        if m.get("image_url") in copy_images
+        and (reference is None or not parse_date(m.get("earliest_date")) or parse_date(m["earliest_date"]) < reference)
+    ]
+    by_status: Dict[str, List[Dict[str, Any]]] = {}
+    for match in usable:
+        by_status.setdefault(compared[match["image_url"]]["status"], []).append(match)
+    altered = by_status.get("altered", [])
+    same = by_status.get("no_difference", []) + by_status.get("overlay_only", [])
+    chosen, dated_before = pick_older_copy(altered or same or by_status.get("text_only", []) or usable, reference)
+    if chosen is None:
+        return {"status": "no_copy", "regions": [], "summary_ar": _COMPARISON_AR["no_copy"]}
+    result = compared[chosen["image_url"]]
+    if result["status"] != "failed":  # again, now writing the two figures
+        result = compare_with_copy(post_image, copy_images[chosen["image_url"]], text_boxes=text_boxes, output_dir=output_dir)
+    agreeing = _agreeing_sites(chosen, altered, compared) if altered else 0
+    status = "copies_disagree" if altered and same else result["status"]
+    summary = _COMPARISON_AR[status].format(n=len(_content_boxes(result)), same=len(same))
+    if status == "altered":
+        summary += f" عدد المواقع التي تُظهر نسختها الفرق نفسه: {agreeing}."
+    when = (
+        f"النسخة المقارنة منشورة في {chosen['earliest_date']} قبل المنشور."
+        if dated_before
+        else "النسخة المقارنة غير مؤرّخة، فلا يُعرف أيهما أسبق."
+    )
+    return {
+        **result,
+        "status": status,
+        "copies_compared": len(usable),
+        "matching_copies": len(same),
+        "agreeing_copies": agreeing,
+        "copy_page_url": chosen.get("page_url"),
+        "copy_image_url": chosen.get("image_url"),
+        "copy_date": chosen.get("earliest_date"),
+        "copy_dated_before_post": dated_before,
+        "summary_ar": f"{summary} {when}" if status != "failed" else summary,
+    }
 
 
 # Story consistency -----------------------------------------------------------------------
@@ -966,6 +1135,8 @@ def image_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
                 results.append(r)
     excluded = _excluded_urls(inv)
     results = [r for r in results if not r["url"] or factcheck_archive.normalize_url(r["url"]) not in excluded]
+    # By now the other searches have usually outlived the link's lifetime.
+    reverse_status = _close_temporary_link(reverse_status)
     successes = sum(int((parts.get(n) or {}).get("successes") or 0) for n in IMAGE_SEARCH_PARTS)
 
     if successes == 0:
@@ -986,13 +1157,30 @@ def image_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
     with Image.open(Path(inv["image_path"])) as opened:
         target_image = opened.convert("RGB")
     candidates = _collect_candidates(results, errors)
-    matches = _date_matches(_match_candidates(candidates, target, errors, target_image))
+    raw_matches = _match_candidates(candidates, target, errors, target_image)
+    # The downloaded copies stay in memory for the comparison; they never enter the report.
+    copy_images = {m["image_url"]: m.pop("_image") for m in raw_matches if m.get("_image") is not None}
+    text_boxes = image_text.get("boxes") or []
+    compared = compare_copies(target_image, copy_images, text_boxes)
+    raw_matches = [m for m in raw_matches if not is_another_photo(m, compared.get(m["image_url"]) or {})]
+    matches = _date_matches(raw_matches)
     story_error = check_story_consistency(claim, matches)
     if story_error:
         errors.append(story_error)
     dated = [parse_date(m["earliest_date"]) for m in matches if m["earliest_date"]]
     earliest = min(dated) if dated else None
     different_story = [m for m in matches if m.get("story") == "different_story"]
+    comparison = compare_with_older_copy(
+        target_image,
+        matches,
+        copy_images,
+        # The post's own date ("now" for an upload), not the claimed event date: any copy
+        # published before the post can show what the post changed.
+        reference,
+        text_boxes=text_boxes,
+        compared=compared,
+        output_dir=get_settings().temp_workspace_path / str(inv.get("case_id") or "case"),
+    )
 
     # Whether an earlier copy matters depends on the post: "breaking news now" is false if the
     # photo is older, but an old portrait in a missing-person appeal is normal.
@@ -1034,6 +1222,7 @@ def image_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
         "original_urls": [m["page_url"] for m in matches if m["page_url"]],
         "search_matches": search_matches,
         "confirmed_matches": matches,
+        "copy_comparison": comparison,
         "is_recycled": is_recycled,
         "time_sensitive": time_sensitive,
         "context_consistency": {
@@ -1061,7 +1250,9 @@ def image_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
             len(matches),
             time_sensitive=time_sensitive,
             different_story=different_story,
-        ),
+        )
+        + " "
+        + comparison["summary_ar"],
         "limitations_ar": (
             "أقدم ظهور معروف هو أقدم ما عُثر عليه فقط، وقد تكون الصورة نُشرت قبل ذلك في مصدر غير مؤرشف. "
             "الصور المقصوصة أو المعكوسة بشدة قد لا تتطابق بصمتها. أرشفة رابط المنشور نفسه لا تدل على عمر الصورة."
@@ -1078,9 +1269,17 @@ def image_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
         f"osint: is_recycled={is_recycled} earliest={report['earliest_date']} claimed={report['claimed_event_date']} "
         f"time_sensitive={time_sensitive} different_story={len(different_story)}",
     ]
+    evidence.append(
+        f"osint: copy comparison status={comparison['status']} copy_date={comparison.get('copy_date')} "
+        f"regions={len(comparison.get('regions') or [])}"
+    )
     evidence += injection_evidence("search results", [f"{r['title']} {r['snippet']}" for r in results])
     evidence += injection_evidence("text in the image", image_text.get("texts") or [])
-    return {"osint_report": report, "evidence_log": evidence}
+    update: Dict[str, Any] = {"osint_report": report, "evidence_log": evidence}
+    for key in ("diff_image_path", "copy_image_path"):
+        if comparison.get(key):
+            update[key] = comparison[key]
+    return update
 
 
 def _step_status(part: Optional[Dict[str, Any]]) -> str:

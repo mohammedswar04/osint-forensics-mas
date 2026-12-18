@@ -74,7 +74,8 @@ _CACHED_KEYS = (
     "red_team_challenges",
     "decision",
     "final_verdict",
-    "ela_image_path",
+    "diff_image_path",
+    "copy_image_path",
     "is_demo_fixture",
 )
 
@@ -94,7 +95,10 @@ def cache_lookup(state: InvestigationState, *, use_cache: bool = True) -> Dict[s
         return updates
     try:
         cached = get_shared_cache_manager().check_cache(
-            image_path, state["claim_text"], image_check=bool(state.get("image_check", True))
+            image_path,
+            state["claim_text"],
+            image_check=bool(state.get("image_check", True)),
+            reverse_search=bool(state.get("reverse_search_consent")),
         )
     except Exception as exc:
         logger.warning("Cache lookup failed, continuing as a miss: %s", exc)

@@ -17,7 +17,6 @@ from core.state import VERDICT_DISPLAY_AR, VERDICT_VALUES, Verdict, new_investig
 REPORTS: Dict[str, Dict[str, Any]] = {
     "forensics_report": {
         "status": "completed",
-        "ela": {"reliable": True, "tampering_score": 0.1},
         "ai_detection": {"calibration": {"available": True, "above_threshold": False, "threshold": 0.98}},
         "provenance": {"ai_generator_signatures": [], "digital_source_type": None},
         "exif": {"present": False},

@@ -92,8 +92,20 @@ def read_image_text(image_path: Path, claimed_date: Optional[date]) -> Dict[str,
     except Exception as exc:
         return {"status": "failed", "reason": f"{type(exc).__name__}: {exc}", "texts": []}
     texts: List[str] = []
-    for _box, text, confidence in lines:
+    boxes: List[List[float]] = []
+    try:
+        from PIL import Image
+
+        with Image.open(image_path) as opened:
+            width, height = opened.size
+    except Exception:
+        width = height = 0
+    for box, text, confidence in lines:
         cleaned = " ".join(str(text).split())
+        if confidence >= MIN_CONFIDENCE and width and height:
+            # Every confident text box, short ones too: the copy comparison needs them all.
+            xs, ys = [float(pt[0]) for pt in box], [float(pt[1]) for pt in box]
+            boxes.append([round(min(xs) / width, 4), round(min(ys) / height, 4), round(max(xs) / width, 4), round(max(ys) / height, 4)])
         if confidence >= MIN_CONFIDENCE and len(cleaned) >= MIN_TEXT_CHARS and cleaned not in texts:
             texts.append(cleaned)
     texts = texts[:MAX_TEXTS]
@@ -104,6 +116,7 @@ def read_image_text(image_path: Path, claimed_date: Optional[date]) -> Dict[str,
     return {
         "status": "completed",
         "texts": texts,
+        "boxes": boxes[:60],
         "dates_found": [d.isoformat() for d in dates],
         "dates_before_event": before,
         "injection_flags": [flag for t in texts for flag in detect_injection(t)],

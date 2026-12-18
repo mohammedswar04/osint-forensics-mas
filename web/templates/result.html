@@ -107,17 +107,19 @@
     {% if f.status == "skipped" %}<p>{{ t("لم يُشغَّل فحص الصورة:", "The image check did not run:") }} {{ f.skip_reason | tr }}</p>{% else %}
     {% if ctx.images.original_uri %}
     <div class="compare" style="--pos: 50%">
-      <img src="{{ ctx.images.original_uri }}" alt="{{ t('الصورة كما وصلت', 'The image as received') }}">
-      {% if ctx.images.ela_uri %}<img class="compare-top" src="{{ ctx.images.ela_uri }}" alt="{{ t('خريطة تحليل مستوى الخطأ', 'Error level analysis map') }}">
-      <input class="compare-range" type="range" min="0" max="100" value="50" aria-label="{{ t('حرّك للمقارنة بين الصورة وخريطة تحليل مستوى الخطأ', 'Slide to compare the image with the error level analysis map') }}">{% endif %}
+      <img src="{{ ctx.images.diff_uri or ctx.images.original_uri }}" alt="{{ t('صورة المنشور، والمناطق المختلفة عن النسخة الأقدم مؤطّرة', 'The post image, with the regions that differ from the older copy framed') }}">
+      {% if ctx.images.copy_uri %}<img class="compare-top" src="{{ ctx.images.copy_uri }}" alt="{{ t('النسخة الأقدم بعد محاذاتها', 'The older copy, aligned') }}">
+      <input class="compare-range" type="range" min="0" max="100" value="50" aria-label="{{ t('حرّك للمقارنة بين صورة المنشور ونسختها الأقدم', 'Slide to compare the post image with its older copy') }}">{% endif %}
     </div>
+    {% if ctx.images.copy_uri %}<p class="note">{{ t("حرّك المنزلقة: جهة صورة المنشور (الإطار الأحمر منطقة محتوى مختلفة، البرتقالي نص، الأصفر شعار أو شريط عند الحافة)، والجهة الأخرى النسخة الأقدم بعد المحاذاة.", "Move the slider: one side is the post image (red frame: content that differs; orange: text; yellow: a logo or bar at the edge), the other the older copy after alignment.") }}</p>{% endif %}
     {% else %}<p class="note">{{ t("هذه القضية محفوظة دون ملف الصورة، فتظهر نتائج الفحص فقط.", "This case was saved without the image file, so only the check results are shown.") }}</p>{% endif %}
     <div class="figures">
       <div><b>{{ f.ai_probability_pct if f.ai_probability_pct is not none else "—" }}{% if f.ai_probability_pct is not none %}%{% endif %}</b><span>{{ t("احتمال التوليد بالذكاء الاصطناعي", "Probability of AI generation") }}</span></div>
-      <div><b>{{ f.tampering_pct if f.tampering_pct is not none else "—" }}{% if f.tampering_pct is not none %}%{% endif %}</b><span>{{ t("مؤشر التلاعب من تحليل مستوى الخطأ", "Tampering indicator from error level analysis") }}</span></div>
+      <div><b>{{ (ctx.comparison.status_ar | tr) if ctx.comparison.status_ar else "—" }}</b><span>{{ t("المقارنة مع النسخة الأقدم", "Comparison with the older copy") }}{% if ctx.comparison.copy_date %} (<bdi dir="ltr">{{ ctx.comparison.copy_date }}</bdi>){% endif %}</span></div>
     </div>
     <p class="note">{{ t("تقديرات احتمالية؛ القيم بين 30% و70% ضعيفة الدلالة.", "Probability estimates; values between 30% and 70% mean little.") }}{% if f.calibration_note %} <span dir="auto">{{ f.calibration_note }}</span>{% endif %}</p>
-    {% for title, text in [(t("تحليل مستوى الخطأ", "Error level analysis"), f.ela_note), (t("الطيف الترددي", "Frequency spectrum"), f.spectral_note), (t("الخلاصة", "Summary"), f.summary)] %}{% if text %}<p><b>{{ title }}:</b> <span dir="auto">{{ text }}</span></p>{% endif %}{% endfor %}
+    {% for title, text in [(t("المقارنة مع النسخة الأقدم", "Comparison with the older copy"), ctx.comparison.summary), (t("الطيف الترددي", "Frequency spectrum"), f.spectral_note), (t("الخلاصة", "Summary"), f.summary)] %}{% if text %}<p><b>{{ title }}:</b> <span dir="auto">{{ text }}</span></p>{% endif %}{% endfor %}
+    {% if ctx.comparison.copy_url %}<p class="note"><a href="{{ ctx.comparison.copy_url | safe_url }}" target="_blank" rel="noopener noreferrer">{{ t("صفحة النسخة الأقدم", "Page of the older copy") }}</a></p>{% endif %}
     {% if f.signatures %}<p class="alert">{{ t("تواقيع أدوات توليد في الملف:", "Generator signatures in the file:") }} {{ f.signatures | join("، " if lang == "ar" else ", ") }}</p>{% endif %}
     {% endif %}
   </div>
@@ -166,6 +168,7 @@
       {% endfor %}
     </ul>
     {% else %}<p>{{ t("لم يُعثر على نسخة مؤكدة للصورة. هذا يعني «غير معروف»، لا «غير معاد تدويرها».", "No confirmed copy of the image was found. That means “unknown”, not “not recycled”.") }}</p>{% endif %}
+    {% if o.reverse_search_ar %}<p><b>{{ t("البحث العكسي بالصورة", "Reverse image search") }}:</b> {% for line in o.reverse_search_ar %}{{ line | tr }} {% endfor %}</p>{% endif %}
     {% if ctx.reverse_links.links %}<p class="note">{{ t("ابحث بنفسك عكسياً (لا تدخل النتائج في الحكم):", "Run a reverse search yourself (results do not enter the verdict):") }}
       {% for l in ctx.reverse_links.links %}<a href="{{ l.url | safe_url }}" target="_blank" rel="noopener noreferrer">{{ l.name }}</a>{% if not loop.last %}{{ "، " if lang == "ar" else ", " }}{% endif %}{% endfor %}</p>{% endif %}
     {% if o.summary %}<p><b>{{ t("الخلاصة", "Summary") }}:</b> <span dir="auto">{{ o.summary }}</span></p>{% endif %}

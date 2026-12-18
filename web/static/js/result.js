@@ -1,4 +1,4 @@
-/* Result page: evidence tabs and the image / ELA comparison slider. */
+/* Result page: evidence tabs and the post image / older copy comparison slider. */
 (function () {
   "use strict";
   var motion = !!window.gsap && !window.motionReduced;

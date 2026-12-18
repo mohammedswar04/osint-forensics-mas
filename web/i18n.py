@@ -151,6 +151,13 @@ OSINT_STEP_EN = {
 EXTRA_EN = {
     "القضية محفوظة مسبقاً؛ تُعرض النتيجة المخزنة دون أي استدعاء خارجي.": "This case is already saved; the stored result is shown without any external call.",
     "انتهى تتبع الخبر: أقدم ظهور له، ومن نشره، ومتى ظهر رابطه أول مرة.": "Story tracing finished: its first appearance, who published it and when its link first appeared.",
+    "بُحث بالصورة نفسها في Google Lens.": "The image itself was searched with Google Lens.",
+    "نُشرت نسخة من الصورة برابط مؤقت بموافقتك، وبُحث بها في Google Lens.": "With your consent a copy of the image was published on a temporary link and searched with Google Lens.",
+    "حُذفت النسخة من الرابط المؤقت، وتأكّد النظام من ذلك.": "The copy was deleted from the temporary link, and the system confirmed it.",
+    "يحذف موقع الاستضافة النسخة تلقائياً بعد نحو دقيقة من نشرها، ولم يتأكّد النظام من الحذف بعد.": "The host deletes the copy automatically about a minute after publication; the system has not confirmed the deletion yet.",
+    "الصورة مرفوعة من الجهاز ولم يوافق المستخدم على نشرها مؤقتاً، فلم يُجرَ بحث عكسي آلي بها.": "The image was uploaded and the user did not agree to publish it temporarily, so no automatic reverse search was run.",
+    "لم يُضبط مفتاح Serper، فلم يُجرَ بحث عكسي آلي بالصورة.": "No Serper key is set, so no automatic reverse image search was run.",
+    "عُثر على تحقيق منشور للصورة نفسها، فلم يُستهلك رصيد البحث العكسي.": "A published fact-check of the same image was found, so no reverse-search credit was spent.",
     "لم يُطلب فحص الصورة، فتُحقق من النص وحده.": "The image check was not requested, so only the text was verified.",
     "التحليل الحي يحتاج رمز الوصول.": "Live analysis needs the access code.",
     "اختر صورة بصيغة JPG أو PNG أو WEBP.": "Choose a JPG, PNG or WEBP image.",
@@ -173,7 +180,7 @@ def _table() -> Dict[str, str]:
     from core.media_bias import RATINGS
     from core.risk import AXES
     from core.state import VERDICT_DISPLAY_AR
-    from exporter.pdf_generator import CHECK_NAMES_AR, IMAGE_ROLE_SHORT_AR, SOURCE_AR, STANCE_AR, STRENGTH_AR
+    from exporter.pdf_generator import CHECK_NAMES_AR, COMPARISON_STATUS_AR, IMAGE_ROLE_SHORT_AR, SOURCE_AR, STANCE_AR, STRENGTH_AR
     from web import jobs
     from web.app import IMAGE_ROLES
 
@@ -202,8 +209,23 @@ def _table() -> Dict[str, str]:
     pair(jobs.NODE_LABELS, NODE_LABELS_EN)
     pair(jobs.NODE_DONE_MESSAGES, NODE_DONE_EN)
     pair(jobs.OSINT_STEP_MESSAGES, OSINT_STEP_EN)
+    pair(COMPARISON_STATUS_AR, COMPARISON_STATUS_EN)
     table.update(EXTRA_EN)
     return table
+
+
+COMPARISON_STATUS_EN = {
+    "altered": "Content differs in a region",
+    "text_only": "Only text differs",
+    "overlay_only": "Only the edges differ (logo or bar)",
+    "no_difference": "No difference in content",
+    "too_different": "Not comparable (most of the image differs)",
+    "alignment_failed": "Could not be aligned",
+    "too_small": "The older copy is too small",
+    "no_copy": "No older copy found",
+    "copies_disagree": "The published copies disagree",
+    "failed": "The comparison failed",
+}
 
 
 PREFIX_EN = {
