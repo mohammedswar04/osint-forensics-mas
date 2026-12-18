@@ -1,0 +1,43 @@
+{# Admin dashboard: what each AI model does and what is left of its daily quota (web/model_quota.py). #}
+{% macro tasks(labels) %}{% for label in labels %}{{ t(*label) }}{% if not loop.last %}{{ t("، ", ", ") }}{% endif %}{% endfor %}{% endmacro %}
+<section class="admin-models" id="models" aria-label="{{ t('نماذج الذكاء الاصطناعي', 'AI models') }}">
+  <div class="admin-models-head">
+    <h2 class="sec-title">{{ t("نماذج الذكاء الاصطناعي", "AI models") }}</h2>
+    <a class="btn ghost small" href="{{ url_for('admin', _anchor='models') }}" data-reload>{{ t("حدّث الأرقام", "Refresh") }}</a>
+  </div>
+  <div class="quota-grid">
+    {% for pool in models.pools %}
+    <article class="quota" data-level="{{ pool.level }}">
+      <header>
+        <h3>{{ pool.name }}</h3>
+        {% if pool.percent is not none %}<p class="quota-left"><b><bdi dir="ltr">{{ pool.percent }}%</bdi></b> {{ t("متبقٍ", "left") }}</p>
+        {% else %}<p class="quota-left">{{ t("المتبقي غير معروف", "remaining unknown") }}</p>{% endif %}
+      </header>
+      {% if pool.percent is not none %}<div class="bar" aria-hidden="true"><span class="bar-fill" style="--w: {{ pool.percent }}%"></span></div>{% endif %}
+      <p class="quota-facts">
+        {% if pool.percent is not none %}<span>{{ t("بقي", "Left:") }} <bdi>{{ "{:,}".format(pool.remaining) }}</bdi> {{ t("من", "of") }} <bdi>{{ "{:,}".format(pool.limit) }}</bdi> {{ t("نيورون", "neurons") if pool.unit == "neurons" else t("طلب", "requests") }}</span>{% endif %}
+        <span>{{ t("تتجدد الحصة بعد", "Resets in") }} <bdi>{{ pool.reset[0] }}</bdi> {{ t("س", "h") }} <bdi>{{ pool.reset[1] }}</bdi> {{ t("د", "min") }}</span>
+      </p>
+      <ul class="quota-models">
+        {% for m in pool.models %}
+        <li>
+          <div><code dir="ltr">{{ m.id }}</code> <span class="tag{% if m.state not in ('', 'ok') %} warn{% endif %}">{{ t(*m.state_label) }}</span></div>
+          {% if m.first %}<p>{{ t("أساسي في:", "First for:") }} {{ tasks(m.first) }}</p>{% endif %}
+          {% if m.backup %}<p class="quota-quiet">{{ t("احتياطي في:", "Fallback for:") }} {{ tasks(m.backup) }}</p>{% endif %}
+          <p class="quota-quiet">{{ t("اليوم على هذا الخادم: أجاب", "Today on this server: answered") }} <bdi>{{ m.answered }}</bdi>{{ t("، وتعذّر", ", failed") }} <bdi>{{ m.failed }}</bdi></p>
+        </li>
+        {% endfor %}
+      </ul>
+      <p class="quota-note">
+      {% if pool.percent is none and pool.provider == "gemini" %}{{ t("لا تعلن Google الحد اليومي لهذا النموذج. انقله من صفحة AI Studio إلى المتغير", "Google does not publish this model's daily limit. Copy it from AI Studio into") }} <code dir="ltr">GEMINI_DAILY_LIMITS</code>{{ t("، أو يُعرف تلقائياً عند أول نفاد.", ", or it is learned the first time it runs out.") }}
+      {% elif pool.percent is none %}{{ t("تعذّر سؤال المزوّد الآن.", "The provider could not be asked just now.") }}
+      {% elif pool.exact %}{{ t("رقم من المزوّد نفسه.", "Reported by the provider.") }}
+      {% else %}{{ t("محسوب من طلبات هذا الخادم فقط؛ إن استُخدم المفتاح في مكان آخر فالمتبقي أقل.", "Counted from this server's calls only; if the key is used elsewhere, less is left.") }}{% endif %}
+      </p>
+    </article>
+    {% endfor %}
+  </div>
+  {% if models.missing %}<p class="note">{{ t("بلا مفتاح، فلا تُستخدم:", "No key set, so not used:") }} <bdi>{{ models.missing | join(", ") }}</bdi></p>{% endif %}
+  <h3 class="quota-local-title">{{ t("نماذج تعمل على الخادم، بلا حصة", "Models that run on the server, no quota") }}</h3>
+  <ul class="quota-local">{% for m in models.local %}<li>{{ t(*m.role) }} <code dir="ltr">{{ m.id }}</code></li>{% endfor %}</ul>
+</section>

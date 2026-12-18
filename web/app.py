@@ -28,7 +28,7 @@ from core.cache_manager import SAVED_PREFIX
 from core.state import VERDICT_DISPLAY_AR, Verdict
 from core.risk import AXES
 from exporter.pdf_generator import build_report_context, generate_pdf_report, is_pdf
-from web import i18n, jobs
+from web import i18n, jobs, model_quota
 
 logger = logging.getLogger(__name__)
 
@@ -318,7 +318,7 @@ def admin() -> Any:
     return render_template(
         "admin.html", page="admin", tone="lime", locked=False, cases=cases, saved=saved,
         saved_from=saved_from, stats=stats, query=query, notice=request.args.get("notice"),
-        verdict_tones=VERDICT_TONES,
+        verdict_tones=VERDICT_TONES, models=model_quota.model_quotas(),
     )
 
 

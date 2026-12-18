@@ -25,7 +25,7 @@ import logging
 import mimetypes
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
@@ -34,6 +34,8 @@ from typing import Any, Literal, Optional
 from dotenv import load_dotenv
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage
+
+from core import llm_usage
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +47,10 @@ DEFAULT_REASONING_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_VISION_MODEL = "gemini-3.5-flash-lite"
 # Stronger model for the red team and the report writer; checked to be served on 2026-12-12.
 DEFAULT_COURT_MODEL = "gemini-3.5-flash"
+
+# Free requests a day per Gemini model, shown in the admin dashboard. Google publishes no table;
+# 20 is what its refusal named on 2026-12-18. GEMINI_DAILY_LIMITS adds or overrides entries.
+DEFAULT_GEMINI_DAILY_LIMITS = {"gemini-3.5-flash": 20}
 
 # Cloudflare Workers AI (free plan: 10,000 neurons a day, shared by both models). Checked on
 # 2026-12-18: the free plan refuses DeepSeek V4.1 Flash (HTTP 403) and the older DeepSeek models
@@ -112,6 +118,18 @@ def _env_list(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
     if not value:
         return default
     return tuple(item.strip() for item in value.split(",") if item.strip())
+
+
+def _env_limits(name: str, default: dict[str, int]) -> dict[str, int]:
+    """``model=number`` pairs separated by commas, on top of ``default``."""
+    limits = dict(default)
+    for item in _env_list(name, ()):
+        model, _, number = (part.strip() for part in item.partition("="))
+        if model and number.isdigit() and int(number) > 0:
+            limits[model] = int(number)
+        else:
+            logger.warning("Ignoring %r in %s (expected model=number)", item, name)
+    return limits
 
 
 def _env_float(name: str, default: float) -> float:
@@ -185,6 +203,7 @@ class Settings:
     cache_cosine_min: float
     factcheck_api_key: str
     serper_api_key: str
+    gemini_daily_limits: dict[str, int] = field(default_factory=dict, hash=False)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -217,6 +236,7 @@ class Settings:
             factcheck_api_key=(os.getenv("FACTCHECK_API_KEY", "").strip() or os.getenv("GEMINI_API_KEY", "").strip()),
             # Optional reverse image search (Google Lens via Serper.dev; free starter credits).
             serper_api_key=os.getenv("SERPER_API_KEY", "").strip(),
+            gemini_daily_limits=_env_limits("GEMINI_DAILY_LIMITS", DEFAULT_GEMINI_DAILY_LIMITS),
         )
 
     @property
@@ -326,6 +346,10 @@ class LLMRouter:
             chain = self._gemini_backend(s.court_model) + chain
         return chain
 
+    def chain_labels(self, *, vision: bool = False, tier: Tier = "default") -> list[str]:
+        """The ``provider:model`` order of a call, for display."""
+        return [label for label, _ in self._chain(vision=vision, tier=tier)]
+
     # Invocation ------------------------------------------------------------------------
 
     @staticmethod
@@ -422,13 +446,16 @@ class LLMRouter:
         for position, (label, model) in enumerate(chain):
             try:
                 extra = self.json_mode_kwargs(label) if json_mode else {}
-                text = self._response_text(model.invoke([message], **extra))
+                response = model.invoke([message], **extra)
+                llm_usage.record_answer(label, response)
+                text = self._response_text(response)
                 if position == 0:
                     logger.info("LLM call (%s) served by %s", "vision" if image_path else tier, label)
                 else:
                     logger.info("LLM call served by fallback %s", label)
                 return text
             except Exception as exc:
+                llm_usage.record_failure(label, exc)
                 next_label = chain[position + 1][0] if position + 1 < len(chain) else "nothing"
                 logger.warning(
                     "Model %s failed (%s: %s); trying %s",

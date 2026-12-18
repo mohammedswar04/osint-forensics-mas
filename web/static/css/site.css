@@ -504,6 +504,31 @@ main > section { padding: clamp(3.5rem, 9vw, 8rem) var(--pad); }
 .admin-save summary::-webkit-details-marker { display: none; }
 .admin-save form { margin-top: 0.6rem; display: grid; gap: 0.5rem; min-width: 14rem; }
 .admin-lock { max-width: 26rem; margin-top: 2rem; }
+.admin-models { margin-block: 2.5rem; scroll-margin-top: 6rem; }
+.admin-models-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; margin-bottom: 1.2rem; }
+.admin-models-head .sec-title { margin: 0; }
+.quota-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1.2rem; align-items: start; }
+.quota { --level: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 1.2rem 1.3rem; min-width: 0; }
+.quota[data-level="good"] { --level: var(--good); }
+.quota[data-level="warn"] { --level: var(--warn); }
+.quota[data-level="bad"] { --level: var(--bad); }
+.quota header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 0.7rem; }
+.quota h3, .quota p { margin: 0; max-width: none; }
+.quota-left { white-space: nowrap; color: var(--muted); }
+.quota-left b { font: 700 var(--step-3) / 1 var(--font-display); color: var(--level); }
+.quota .bar { height: 0.7rem; }
+.quota .bar-fill { background: var(--level); }
+.quota .quota-facts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem 1rem; padding-top: 0.6rem; font-size: var(--step--1); }
+.quota-models { list-style: none; margin: 0.9rem 0 0; padding: 0; font-size: var(--step--1); }
+.quota-models li { padding-block: 0.7rem; border-top: 1px solid var(--line); }
+.quota-models li > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3rem 0.8rem; margin-bottom: 0.2rem; }
+.quota-models .tag { margin: 0; }
+.quota code, .quota-local code { overflow-wrap: anywhere; }
+.quota-quiet, .quota-note { color: var(--muted); }
+.quota .quota-note { font-size: var(--step--1); border-top: 1px solid var(--line); padding-top: 0.7rem; }
+.quota-local-title { margin: 1.8rem 0 0.5rem; }
+.quota-local { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem 2rem; font-size: var(--step--1); }
+.quota-local code { color: var(--muted); }
 .save-case { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 1rem; margin-top: 1.5rem; }
 .save-case .field { flex: 1 1 20rem; margin: 0; }
 .case-meta { display: block; opacity: 0.75; font-size: var(--step--1); margin-top: 0.2rem; }

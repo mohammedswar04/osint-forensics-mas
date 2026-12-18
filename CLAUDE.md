@@ -61,6 +61,7 @@ Claude-OSINT/
 │   ├── text_facts.py        # facts-only reading: filler/clickbait removal, post_facts()
 │   ├── media_bias.py        # AllSides outlet bias lookup by domain or name
 │   ├── media_ownership.py   # Wikidata outlet owners: same-owner outlets count once, conflict note
+│   ├── llm_usage.py         # daily calls, neurons and learned quotas of the cloud models (SQLite)
 │   ├── risk.py              # fixed weighted risk formula and its breakdown
 │   ├── data/                # allsides_ratings.csv (CC BY-NC 4.0) + ALLSIDES_NOTICE.md,
 │   │                        #   media_ownership.json (Wikidata owners, CC0, reviewed 2026-12-17)
@@ -296,7 +297,12 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
   `/admin` (added 2026-12-15) lists every stored run (ChromaDB) and lets the owner copy chosen
   runs into the public "saved cases" list (`saved-<id>` records; image files copied to
   `chroma_storage/saved_cases/`; saved copies never answer a cache lookup). The two old fixtures
-  show only while no case is saved. `ADMIN_CODE` locks it; without it only localhost gets in. `APP_ACCESS_CODE` locks live analysis here too; saved cases stay open.
+  show only while no case is saved. Its model panel (2026-12-18, `web/model_quota.py`) shows each
+  model's tasks and what is left today: OpenRouter's figure comes from its API; Cloudflare's is
+  10,000 neurons minus those reported per answer; Gemini reveals its limit only when it runs out
+  (20 a day for `gemini-3.5-flash`), so the limit comes from `GEMINI_DAILY_LIMITS` or the first
+  refusal. The last two count this server's calls only (`chroma_storage/llm_usage.sqlite3`).
+  `ADMIN_CODE` locks it; without it only localhost gets in. `APP_ACCESS_CODE` locks live analysis here too; saved cases stay open.
 - `benchmark_runner.py`: runs the benchmark cases with and without the red team (and
   without situation analysis), and produces the confusion matrix, per-class
   precision/recall/F1, false-positive rate, Inconclusive rate, and figures at 300 DPI.
