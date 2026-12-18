@@ -28,6 +28,8 @@ def _settings(**overrides: Any) -> Settings:
         config.Settings.from_env(),
         gemini_api_key="g",
         openrouter_api_key="",
+        cloudflare_api_token="",
+        cloudflare_account_id="",
         reasoning_model="fast",
         court_model="strong",
     )
@@ -37,6 +39,9 @@ def _settings(**overrides: Any) -> Settings:
 def _router(monkeypatch: pytest.MonkeyPatch, log: List[str], failing: set[str], **overrides: Any) -> LLMRouter:
     router = LLMRouter(_settings(**overrides))
     monkeypatch.setattr(router, "_gemini", lambda model: FakeModel(f"gemini:{model}", log, f"gemini:{model}" in failing))
+    monkeypatch.setattr(
+        router, "_cloudflare", lambda model: FakeModel(f"cloudflare:{model}", log, f"cloudflare:{model}" in failing)
+    )
     monkeypatch.setattr(router, "_openrouter", lambda models: FakeModel("openrouter", log, "openrouter" in failing))
     return router
 
@@ -69,6 +74,61 @@ def test_no_key_raises_without_calling_any_model(monkeypatch: pytest.MonkeyPatch
     with pytest.raises(config.LLMUnavailableError):
         router.invoke_with_fallback("q")
     assert log == []
+
+
+ALL_KEYS = {
+    "openrouter_api_key": "o",
+    "cloudflare_api_token": "c",
+    "cloudflare_account_id": "a",
+    "cloudflare_reasoning_model": "think",
+    "cloudflare_light_model": "gemma",
+}
+
+
+@pytest.mark.parametrize(
+    ("tier", "vision", "expected"),
+    [
+        ("default", False, ["gemini:fast", "cloudflare:think", "openrouter"]),
+        ("court", False, ["gemini:strong", "gemini:fast", "cloudflare:think", "openrouter"]),
+        ("reasoning", False, ["cloudflare:think", "gemini:fast", "openrouter"]),
+        ("light", False, ["cloudflare:gemma", "gemini:fast", "cloudflare:think", "openrouter"]),
+        ("default", True, ["gemini:look", "cloudflare:gemma", "openrouter"]),
+    ],
+)
+def test_each_tier_has_its_own_order_and_openrouter_is_last(
+    monkeypatch: pytest.MonkeyPatch, tier: Any, vision: bool, expected: List[str]
+) -> None:
+    router = _router(monkeypatch, [], set(), vision_model="look", **ALL_KEYS)
+    assert [label.split(":google/")[0] for label, _ in router._chain(vision=vision, tier=tier)] == expected
+
+
+def test_cloudflare_needs_both_the_token_and_the_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    router = _router(monkeypatch, [], set(), **{**ALL_KEYS, "cloudflare_account_id": ""})
+    assert router._chain(vision=False, tier="light")[0][0] == "gemini:fast"
+
+
+def test_every_task_goes_to_its_assigned_tier() -> None:
+    from agents import claim_agent, decision, invoke_structured, osint_agent, text_osint
+
+    models = {
+        m.__name__: m
+        for m in (
+            claim_agent.ClaimExtraction, claim_agent.ClaimAssessment, osint_agent.SearchPlan, osint_agent.StoryCheck,
+            text_osint.StoryMatches, decision.RedTeamOutput, decision.ReportText,
+        )
+    }
+    assert set(models) == set(config.TASK_TIERS)  # a renamed answer model must not lose its route silently
+
+    class Recorder:
+        def invoke_with_fallback(self, prompt: str, *, tier: str, **_: Any) -> str:
+            seen.append(tier)
+            raise config.LLMUnavailableError("stop")
+
+    for name, model in models.items():
+        seen: List[str] = []
+        with pytest.raises(config.LLMUnavailableError):
+            invoke_structured("q", model, router=Recorder())  # type: ignore[arg-type]
+        assert seen == [config.TASK_TIERS[name]]
 
 
 def test_default_temperature_is_zero() -> None:

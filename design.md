@@ -6,7 +6,7 @@ describes the technical architecture as built (updated 2026-12-12).
 ## 1. Module map
 
 ```
-config.py                 Settings (from .env) + LLMRouter (Gemini → OpenRouter, court tier)
+config.py                 Settings (from .env) + LLMRouter (Gemini, Cloudflare, OpenRouter; task tiers)
 core/state.py             InvestigationState, Verdict enum, FinalVerdict, PIPELINE_VERSION
 core/ingestion.py         MediaIngestor: URL scraping, login-wall rejection, EXIF, clean copy
 core/cache_manager.py     ForensicCacheManager: ChromaDB + pHash + demo cases
@@ -399,13 +399,26 @@ replaced by stored real pipeline runs after Phase 5.
 
 ```
 invoke_with_fallback(prompt, image_path=None, tier="default")
-   │
-   ├─ tier="court"       ─► Gemini gemini-3.5-flash (COURT_MODEL) ─► then the text chain below
-   │
-   ├─ image_path is None ─► Gemini gemini-3.5-flash-lite ─► OpenRouter free text models
-   │
-   └─ image_path given   ─► Gemini gemini-3.5-flash-lite ─► OpenRouter free vision models
+   ├─ default    ─► Gemini flash-lite ─► Cloudflare gpt-oss-120b ─► OpenRouter
+   ├─ court      ─► Gemini flash (COURT_MODEL) ─► then the default chain
+   ├─ reasoning  ─► Cloudflare gpt-oss-120b ─► Gemini flash-lite ─► OpenRouter
+   ├─ light      ─► Cloudflare Gemma 4 26B ─► Gemini flash-lite ─► Cloudflare gpt-oss-120b ─► OpenRouter
+   └─ image_path ─► Gemini flash-lite ─► Cloudflare Gemma 4 26B ─► OpenRouter vision models
 ```
+
+`TASK_TIERS` in `config.py` maps each task (its Pydantic answer model) to a tier; added
+2026-12-18 at the owner's request, so that the tasks use separate free quotas:
+
+| Task | Answer model | Tier |
+|---|---|---|
+| Situation analysis, AI-image estimate | `CaseContext`, `VLMAIAssessment` | vision |
+| Claim extraction | `ClaimExtraction` | default |
+| Search plan, same-story checks | `SearchPlan`, `StoryMatches`, `StoryCheck` | light |
+| Judging a claim from its sources, red team | `ClaimAssessment`, `RedTeamOutput` | reasoning |
+| Arabic report | `ReportText` | court |
+
+The owner asked for DeepSeek V4.1 Flash as the reasoning model; Cloudflare's free plan refuses it
+(HTTP 403, checked 2026-12-18), so `gpt-oss-120b` takes its place (`CLOUDFLARE_REASONING_MODEL`).
 
 Each arrow is taken on any exception (API error, quota, rate limit, timeout, empty answer).
 
@@ -419,8 +432,8 @@ Each arrow is taken on any exception (API error, quota, rate limit, timeout, emp
 - If every backend fails, `LLMUnavailableError` is raised; the calling agent catches it and
   returns `status="failed"`.
 - Structured (Pydantic) output with one validation retry sits on top of the router in
-  `agents/__init__.py` (`invoke_structured(..., tier=...)`). The red team and the report writer
-  pass `tier="court"` (name kept for `.env` compatibility); every other call uses the default tier.
+  `agents/__init__.py` (`invoke_structured`), which reads the tier from `TASK_TIERS`; its `tier`
+  argument applies only to tasks not listed there.
 - Temperature is 0 by default for all backends (Gemini 3.x accepts it; checked 2026-12-12).
   `GEMINI_TEMPERATURE` overrides it for Gemini only.
 
@@ -430,6 +443,9 @@ Each arrow is taken on any exception (API error, quota, rate limit, timeout, emp
 |----------------------------|---------------------------|
 | `GEMINI_API_KEY`           | empty → Gemini skipped    |
 | `OPENROUTER_API_KEY`       | empty → OpenRouter skipped |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | either empty → Cloudflare skipped |
+| `CLOUDFLARE_REASONING_MODEL` | `@cf/openai/gpt-oss-120b` |
+| `CLOUDFLARE_LIGHT_MODEL`   | `@cf/google/gemma-4-26b-a4b-it` |
 | `OPENROUTER_TEXT_MODELS`   | `google/gemma-4-31b-it:free,nvidia/nemotron-3-ultra-550b-a55b:free,google/gemma-4-26b-a4b-it:free` |
 | `OPENROUTER_VISION_MODELS` | `google/gemma-4-31b-it:free,nvidia/nemotron-3.5-super-vl:free,google/gemma-4-26b-a4b-it:free` |
 | `REASONING_MODEL`          | `gemini-3.5-flash-lite`   |

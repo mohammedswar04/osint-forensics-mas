@@ -13,9 +13,12 @@ sudo rm -rf /var/lib/apt/lists/*
 echo "==> Python packages (CPU-only PyTorch)"
 python -m pip install --upgrade pip
 python -m pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
-# EasyOCR pulls torchvision, and no CPU torchvision is built for torch 2.15 yet (2026-12-15):
-# a mismatched one breaks every transformers import (torchvision::nms does not exist). Without
-# torchvision OCR reports itself unavailable and the rest of the pipeline runs.
+# EasyOCR needs torchvision, and no CPU torchvision is built for torch 2.15 (checked 2026-12-18):
+# a mismatched one breaks every transformers import (torchvision::nms does not exist). The newest
+# matching CPU pair replaces the pinned torch here only.
+python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
+    --extra-index-url https://pypi.org/simple torch==2.14.1+cpu torchvision==0.29.1+cpu
+# Safety net: without torchvision OCR reports itself unavailable and the rest of the pipeline runs.
 if ! python -c "from transformers import PreTrainedModel" 2>/dev/null; then
     echo "==> torchvision does not match torch; removing it (OCR will be unavailable)"
     python -m pip uninstall -y torchvision
@@ -29,5 +32,8 @@ python -m playwright install --with-deps chromium
 echo "==> Embedding model and AI-image classifier"
 python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('paraphrase-multilingual-MiniLM-L12-v2')"
 python -c "from transformers import pipeline; pipeline('image-classification', model='dima806/ai_vs_real_image_detection')"
+
+echo "==> OCR models (about 300 MB; the app runs without them if the download fails)"
+python -m agents.image_text setup || echo "OCR models were not installed" >&2
 
 echo "==> Setup finished"

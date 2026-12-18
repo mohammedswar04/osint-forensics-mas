@@ -279,3 +279,15 @@ Every change is listed with its date and whether any benchmark result had been s
       dating, so it no longer supports "an earlier copy exists" either.
       Cost: a widely re-shared edited photo, whose edited copies also match the post, gives
       `copies_disagree` instead of an accusation. (PIPELINE_VERSION 13.)
+  12. **Only a source about the same claim can refute it (2026-12-18, benchmark results not seen).**
+      A live trial called a true post about the Ever Given (24 March 2021) a False Claim: the model
+      read a Snopes page rating "the ship got stuck *again*" as False as a refutation of the 2021
+      event, and the form's date field, taken as a statement of its own, was "refuted" by sources
+      dating the grounding one day earlier. Strengths and stances are unchanged; what counts is:
+      (a) For each source the model states the claim it reports and labels it `same_claim`,
+      `other_claim` or `background`. Fixed code ignores any stance of an `other_claim` source and
+      any refutation from a `background` one; a statement left without a refuting source is
+      supported or unverified, never refuted.
+      (b) Statements are judged as of the event's date (the post's own date when it states none);
+      a difference of a day or two, or a date within an event lasting days, is no contradiction.
+      (c) The form's date and place are context, not statements. (PIPELINE_VERSION 14.)

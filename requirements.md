@@ -89,13 +89,13 @@ Keywords: **MUST** is mandatory, **SHOULD** is expected unless there is a docume
 
 | ID      | Requirement |
 |---------|-------------|
-| NFR-1.1 | Only free tiers MAY be used: Google Gemini for text and vision, OpenRouter free models as the second cloud tier. No paid API. (A local Ollama fallback was removed on 2026-12-17 at the owner's request.) |
+| NFR-1.1 | Only free tiers MAY be used: Google Gemini and Cloudflare Workers AI (free plan) share the tasks, OpenRouter free models are the last resort. No paid API. (A local Ollama fallback was removed on 2026-12-17 at the owner's request.) |
 | NFR-1.2 | Every LLM call in the project MUST go through `LLMRouter.invoke_with_fallback`. No agent instantiates a provider client directly. |
-| NFR-1.3 | Any cloud error (API error, quota or rate limit, timeout, empty response) MUST be logged as a warning and the request MUST be re-sent to the next backend automatically (Gemini → OpenRouter), with the image base64-encoded when present. |
+| NFR-1.3 | Any cloud error (API error, quota or rate limit, timeout, empty response) MUST be logged as a warning and the request MUST be re-sent to the next backend automatically (order per task: design.md, section 6), with the image base64-encoded when present. |
 | NFR-1.4 | A backend whose key is missing MUST be skipped; with no key at all the call MUST fail at once with `LLMUnavailableError`, and the agent reports `status="failed"`. |
 | NFR-1.5 | Removed 2026-12-17 (local Ollama fallback order). |
 | NFR-1.6 | Model IDs MUST be constants in `config.py`, overridable from `.env`. Retired models are reported to the owner, not swapped silently. |
-| NFR-1.7 | Default temperature is 0 (accepted by Gemini 3.x, checked 2026-12-12) so benchmark runs are reproducible; the red team and the report writer use a stronger model (`COURT_MODEL`, default gemini-3.5-flash) with the normal chain as fallback. |
+| NFR-1.7 | Default temperature is 0 (accepted by Gemini 3.x, checked 2026-12-12) so benchmark runs are reproducible; the report writer uses `COURT_MODEL` (default gemini-3.5-flash) and the red team `CLOUDFLARE_REASONING_MODEL` (default gpt-oss-120b), with the other providers as fallback. |
 
 Model status checked on 2026-12-06:
 
@@ -103,7 +103,8 @@ Model status checked on 2026-12-06:
 |------------------|--------------------------|------|
 | Cloud text       | `gemini-3.5-flash-lite`  | Chosen by the owner on 2026-12-06 after Groq returned HTTP 403 for every key from the owner's network. About 2 s per call; `gemini-3.5-flash` is stronger but took ~17 s for a one-word answer. |
 | Cloud vision     | `gemini-3.5-flash-lite`  | Google's replacement for `gemini-2.5-flash`. Gemini 3.x removed some sampling parameters, so temperature is not sent to Gemini unless `GEMINI_TEMPERATURE` is set. |
-| Second cloud tier | OpenRouter free models: `google/gemma-4-31b-it:free`, `nvidia/nemotron-3-ultra-550b-a55b:free` (text), `nvidia/nemotron-3.5-super-vl:free` (vision) | Free tier: 50 requests per day on this key. Free models are often rate-limited upstream (HTTP 429), so several are listed. |
+| Reasoning and light tasks | Cloudflare `@cf/openai/gpt-oss-120b`, `@cf/google/gemma-4-26b-a4b-it` | Added 2026-12-18. Free plan: 10,000 neurons a day for both; DeepSeek models are refused or retired there. |
+| Last cloud tier | OpenRouter free models: `google/gemma-4-31b-it:free`, `nvidia/nemotron-3-ultra-550b-a55b:free` (text), `nvidia/nemotron-3.5-super-vl:free` (vision) | Free tier: 50 requests per day on this key. Free models are often rate-limited upstream (HTTP 429), so several are listed. |
 
 ### 2.2 Offline resilience
 

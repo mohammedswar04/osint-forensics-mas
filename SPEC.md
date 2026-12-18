@@ -42,8 +42,8 @@ Three problems shape the design:
    Missing metadata and recompression artifacts are not evidence of tampering. Fixed rules
    give such signals a weak or neutral weight, and a red team challenges the evidence behind
    the leading verdict before the decision is computed.
-3. **Cost and availability.** Only free cloud tiers are used: Gemini first, then OpenRouter's
-   free models, so a live demo survives one provider's quota exhaustion. (A local Ollama
+3. **Cost and availability.** Only free cloud tiers are used: Gemini and Cloudflare Workers AI
+   share the tasks and OpenRouter's free models are the last resort, so a live demo survives one provider's quota exhaustion. (A local Ollama
    fallback existed until 2026-12-17.)
 
 ## 2. Actors
@@ -173,7 +173,9 @@ date (with their AllSides rating), and when the post's own link first appeared. 
 - **Claim agent** extracts up to three checkable statements, searches the Google Fact Check
   Tools API and news, and labels each statement supported, refuted, mixed or unverified. It
   checks named people against Wikidata (a person shown acting after their recorded death). It
-  may cite only URLs it actually retrieved. No sources means "unverified", never "false".
+  may cite only URLs it actually retrieved. No sources means "unverified", never "false". A
+  source about another event or claim (the ship stuck "again", another date, a photo of the
+  event) never refutes a statement.
 - **Facts-only reading.** The text and OSINT agents read the post's facts, not its wording:
   `core/text_facts.clean_text` removes links, mentions, emojis and a fixed list of filler and
   clickbait phrases, and the situation analysis restates the rest as 1–5 neutral facts
@@ -217,8 +219,9 @@ The rules are frozen in `evaluation/EVIDENCE_RULES.md`; any later change is logg
 4. **Report.** The model writes the Arabic report around the computed verdict. A report that
    names another verdict is replaced by a fixed template.
 
-The red team and the report writer use a stronger model (`COURT_MODEL`, default
-`gemini-3.5-flash`) than the other steps, with the normal chain as fallback. Temperature is 0
+The report writer uses `COURT_MODEL` (default `gemini-3.5-flash`); the red team and the claim
+judgement use Cloudflare's `gpt-oss-120b`; search planning and same-story checks use Gemma 4.
+Every task falls back to the other providers (see design.md, section 6). Temperature is 0
 by default.
 
 ### 3.5 Output

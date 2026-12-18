@@ -4,13 +4,15 @@ Every LLM call in the project goes through :meth:`LLMRouter.invoke_with_fallback
 never instantiate provider clients themselves.
 
 Routing (each step runs only if the previous one raised, timed out or answered empty):
-    court  -> Gemini COURT_MODEL -> then the text chain below (tier name kept for .env compatibility)
-    text   -> Gemini -> OpenRouter (free models)
-    vision -> Gemini -> OpenRouter (free vision models)
+    default   -> Gemini -> Cloudflare reasoning model -> OpenRouter (free models)
+    court     -> Gemini COURT_MODEL -> then the default chain (tier name kept for .env compatibility)
+    reasoning -> Cloudflare reasoning model -> Gemini -> OpenRouter
+    light     -> Cloudflare Gemma -> Gemini -> Cloudflare reasoning model -> OpenRouter
+    vision    -> Gemini -> Cloudflare Gemma -> OpenRouter (free vision models)
 
-The red team and the report writer reason over the whole evidence matrix, so they get a
-stronger model; every other step keeps the fast one. The verdict itself is computed by fixed
-rules (agents/decision.py), not by any model.
+``TASK_TIERS`` assigns each task to a tier. Spreading the tasks over providers spreads them
+over separate free quotas; OpenRouter (50 requests a day) is only the last resort. The verdict
+itself is computed by fixed rules (agents/decision.py), not by any model.
 
 Model IDs are constants here and can be overridden from ``.env``. Providers retire models;
 check that these IDs are still served before relying on them (see requirements.md, NFR-1.6).
@@ -27,7 +29,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from dotenv import load_dotenv
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -44,7 +46,16 @@ DEFAULT_VISION_MODEL = "gemini-3.5-flash-lite"
 # Stronger model for the red team and the report writer; checked to be served on 2026-12-12.
 DEFAULT_COURT_MODEL = "gemini-3.5-flash"
 
-# OpenRouter free models (second cloud tier). OpenRouter tries them in order through its
+# Cloudflare Workers AI (free plan: 10,000 neurons a day, shared by both models). Checked on
+# 2026-12-18: the free plan refuses DeepSeek V4.1 Flash (HTTP 403) and the older DeepSeek models
+# are retired (HTTP 410), so gpt-oss-120b does the reasoning tasks.
+CLOUDFLARE_BASE_URL = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
+DEFAULT_CLOUDFLARE_REASONING_MODEL = "@cf/openai/gpt-oss-120b"
+DEFAULT_CLOUDFLARE_LIGHT_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+# Both models think before they answer; a small limit would cut the JSON short.
+CLOUDFLARE_MAX_TOKENS = 8192
+
+# OpenRouter free models (last cloud tier). OpenRouter tries them in order through its
 # "models" fallback list. Free models change often; verify them before a demo.
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_OPENROUTER_TEXT_MODELS = (
@@ -70,7 +81,19 @@ DEFAULT_CACHE_PHASH_MAX_DISTANCE = 4
 DEFAULT_CACHE_COSINE_MIN = 0.90
 
 CacheMatchMode = Literal["and", "or"]
-Tier = Literal["default", "court"]
+Tier = Literal["default", "court", "reasoning", "light"]
+
+# Task (name of its Pydantic answer model) -> tier. Tasks not listed keep the caller's tier;
+# a call with an image always takes the vision chain.
+TASK_TIERS: dict[str, Tier] = {
+    "ClaimExtraction": "default",  # every later step depends on it
+    "SearchPlan": "light",
+    "StoryMatches": "light",
+    "StoryCheck": "light",
+    "ClaimAssessment": "reasoning",
+    "RedTeamOutput": "reasoning",  # another model than the one that wrote the claims and the report
+    "ReportText": "court",  # the user reads it, so the best Arabic writer comes first
+}
 
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", flags=re.DOTALL | re.IGNORECASE)
 
@@ -138,6 +161,10 @@ class Settings:
     gemini_api_key: str
     openrouter_api_key: str
     openrouter_base_url: str
+    cloudflare_api_token: str
+    cloudflare_account_id: str
+    cloudflare_reasoning_model: str
+    cloudflare_light_model: str
     reasoning_model: str
     vision_model: str
     court_model: str
@@ -161,6 +188,10 @@ class Settings:
             gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
             openrouter_api_key=os.getenv("OPENROUTER_API_KEY", "").strip(),
             openrouter_base_url=_env_str("OPENROUTER_BASE_URL", DEFAULT_OPENROUTER_BASE_URL),
+            cloudflare_api_token=os.getenv("CLOUDFLARE_API_TOKEN", "").strip(),
+            cloudflare_account_id=os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip(),
+            cloudflare_reasoning_model=_env_str("CLOUDFLARE_REASONING_MODEL", DEFAULT_CLOUDFLARE_REASONING_MODEL),
+            cloudflare_light_model=_env_str("CLOUDFLARE_LIGHT_MODEL", DEFAULT_CLOUDFLARE_LIGHT_MODEL),
             reasoning_model=_env_str("REASONING_MODEL", DEFAULT_REASONING_MODEL),
             vision_model=_env_str("VISION_MODEL", DEFAULT_VISION_MODEL),
             court_model=_env_str("COURT_MODEL", DEFAULT_COURT_MODEL),
@@ -192,6 +223,10 @@ class Settings:
     def use_openrouter(self) -> bool:
         return bool(self.openrouter_api_key)
 
+    @property
+    def use_cloudflare(self) -> bool:
+        return bool(self.cloudflare_api_token and self.cloudflare_account_id)
+
 
 class LLMUnavailableError(RuntimeError):
     """Raised when every configured model failed (or none is configured)."""
@@ -201,7 +236,7 @@ Backend = tuple[str, BaseChatModel]
 
 
 class LLMRouter:
-    """Routes text and vision calls through free cloud tiers: Gemini, then OpenRouter."""
+    """Routes text and vision calls through the free cloud tiers (see the module docstring)."""
 
     def __init__(self, settings: Optional[Settings] = None) -> None:
         self.settings = settings or get_settings()
@@ -221,6 +256,21 @@ class LLMRouter:
             max_retries=1,
         )
 
+    def _cloudflare(self, model: str) -> BaseChatModel:
+        """Workers AI through its OpenAI-compatible endpoint."""
+        from langchain_openai import ChatOpenAI
+
+        s = self.settings
+        return ChatOpenAI(
+            model=model,
+            base_url=CLOUDFLARE_BASE_URL.format(account_id=s.cloudflare_account_id),
+            api_key=s.cloudflare_api_token,
+            temperature=s.temperature,
+            timeout=s.request_timeout_s,
+            max_retries=0,  # a timeout already costs 90 s; the next provider is the retry
+            extra_body={"max_tokens": CLOUDFLARE_MAX_TOKENS},
+        )
+
     def _openrouter(self, models: tuple[str, ...]) -> BaseChatModel:
         """OpenAI-compatible client; extra models go to OpenRouter's own fallback list."""
         from langchain_openai import ChatOpenAI
@@ -238,34 +288,37 @@ class LLMRouter:
             default_headers={"X-Title": "OSINT Forensics MAS"},
         )
 
-    def cloud_reasoning_backends(self) -> list[Backend]:
-        s = self.settings
-        backends: list[Backend] = []
-        if s.use_gemini:
-            backends.append((f"gemini:{s.reasoning_model}", self._gemini(s.reasoning_model)))
-        if s.use_openrouter and s.openrouter_text_models:
-            label = f"openrouter:{'|'.join(s.openrouter_text_models)}"
-            backends.append((label, self._openrouter(s.openrouter_text_models)))
-        return backends
+    def _gemini_backend(self, model: str) -> list[Backend]:
+        return [(f"gemini:{model}", self._gemini(model))] if self.settings.use_gemini and model else []
 
-    def cloud_vision_backends(self) -> list[Backend]:
-        s = self.settings
-        backends: list[Backend] = []
-        if s.use_gemini:
-            backends.append((f"gemini:{s.vision_model}", self._gemini(s.vision_model)))
-        if s.use_openrouter and s.openrouter_vision_models:
-            label = f"openrouter:{'|'.join(s.openrouter_vision_models)}"
-            backends.append((label, self._openrouter(s.openrouter_vision_models)))
-        return backends
+    def _cloudflare_backend(self, model: str) -> list[Backend]:
+        return [(f"cloudflare:{model}", self._cloudflare(model))] if self.settings.use_cloudflare and model else []
+
+    def _openrouter_backend(self, models: tuple[str, ...]) -> list[Backend]:
+        if not (self.settings.use_openrouter and models):
+            return []
+        return [(f"openrouter:{'|'.join(models)}", self._openrouter(models))]
 
     def _chain(self, vision: bool, tier: Tier = "default") -> list[Backend]:
+        """Backends for one call, in order; a provider without a key is left out."""
         s = self.settings
         if vision:
-            return self.cloud_vision_backends()
-        chain = self.cloud_reasoning_backends()
-        if tier == "court" and s.use_gemini and s.court_model and s.court_model != s.reasoning_model:
+            return (
+                self._gemini_backend(s.vision_model)
+                + self._cloudflare_backend(s.cloudflare_light_model)
+                + self._openrouter_backend(s.openrouter_vision_models)
+            )
+        gemini = self._gemini_backend(s.reasoning_model)
+        last = self._openrouter_backend(s.openrouter_text_models)
+        reasoning = self._cloudflare_backend(s.cloudflare_reasoning_model)
+        if tier == "light":
+            return self._cloudflare_backend(s.cloudflare_light_model) + gemini + reasoning + last
+        if tier == "reasoning":
+            return reasoning + gemini + last
+        chain = gemini + reasoning + last
+        if tier == "court" and s.court_model != s.reasoning_model:
             # If the stronger model is rate-limited, the call still runs on the usual chain.
-            chain.insert(0, (f"gemini:{s.court_model}", self._gemini(s.court_model)))
+            chain = self._gemini_backend(s.court_model) + chain
         return chain
 
     # Invocation ------------------------------------------------------------------------
@@ -323,15 +376,17 @@ class LLMRouter:
         return text
 
     @staticmethod
-    def json_mode_kwargs(label: str) -> dict[str, str]:
+    def json_mode_kwargs(label: str) -> dict[str, Any]:
         """Per-call options that make a backend answer with valid JSON, where it supports that.
 
         Gemini sometimes broke escapes inside Arabic JSON (2026-12-15); its JSON mode returns
-        well-formed JSON. OpenRouter's free models do not all support ``response_format``, so
+        well-formed JSON. Cloudflare takes the OpenAI ``response_format``. OpenRouter's free models do not all support ``response_format``, so
         they get the prompt-only instruction as before.
         """
         if label.startswith("gemini:"):
             return {"response_mime_type": "application/json"}
+        if label.startswith("cloudflare:"):
+            return {"response_format": {"type": "json_object"}}
         return {}
 
     def invoke_with_fallback(
@@ -339,10 +394,10 @@ class LLMRouter:
     ) -> str:
         """Run ``prompt`` (with an optional image) and return the model's text.
 
-        ``tier="court"`` puts the stronger court model first (text calls only).
+        ``tier`` picks the order of the backends for text calls (see the module docstring).
         ``json_mode=True`` asks backends that support it for a JSON-only answer.
 
-        Backends are tried in order: Gemini, then OpenRouter. Any exception
+        Backends are tried in order. Any exception
         (API error, quota, rate limit, timeout, empty answer) is logged as a warning and the
         same request goes to the next backend. Raises :class:`LLMUnavailableError` only when
         every backend failed; callers turn that into a ``status="failed"`` report.
@@ -357,14 +412,14 @@ class LLMRouter:
         message = self._build_message(prompt, image_path)
         chain = self._chain(vision=image_path is not None, tier=tier)
         if not chain:
-            raise LLMUnavailableError("No LLM is configured: set GEMINI_API_KEY or OPENROUTER_API_KEY")
+            raise LLMUnavailableError("No LLM is configured: set GEMINI_API_KEY, the CLOUDFLARE_* pair or OPENROUTER_API_KEY")
         failures: list[str] = []
         for position, (label, model) in enumerate(chain):
             try:
                 extra = self.json_mode_kwargs(label) if json_mode else {}
                 text = self._response_text(model.invoke([message], **extra))
                 if position == 0:
-                    logger.debug("LLM call served by %s", label)
+                    logger.info("LLM call (%s) served by %s", "vision" if image_path else tier, label)
                 else:
                     logger.info("LLM call served by fallback %s", label)
                 return text

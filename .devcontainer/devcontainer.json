@@ -25,6 +25,12 @@
     "GEMINI_API_KEY": {
       "description": "Google AI Studio key: primary model for text and vision."
     },
+    "CLOUDFLARE_API_TOKEN": {
+      "description": "Cloudflare Workers AI token: reasoning and light text tasks."
+    },
+    "CLOUDFLARE_ACCOUNT_ID": {
+      "description": "Cloudflare account ID, used with the token."
+    },
     "OPENROUTER_API_KEY": {
       "description": "OpenRouter key: cloud fallback with free models."
     },

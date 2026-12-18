@@ -64,8 +64,8 @@ def test_refuted_by_fact_check_and_invented_urls_dropped(monkeypatch: pytest.Mon
             confidence=0.8,
             explanation_ar="جهة تدقيق نفت ذلك.",
             sources=[
-                SourceJudgement(url=FACT_CHECK["url"], stance="refutes", note_ar="تنفي"),
-                SourceJudgement(url="https://invented.example.org/x", stance="supports", note_ar="مختلق"),
+                SourceJudgement(url=FACT_CHECK["url"], stance="refutes", note_ar="تنفي", scope="same_claim", source_claim="Sony patent"),
+                SourceJudgement(url="https://invented.example.org/x", stance="supports", note_ar="مختلق", scope="same_claim", source_claim="x"),
             ],
         ),
     )
@@ -124,3 +124,53 @@ def test_llm_failure_does_not_crash(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(claim_mod, "invoke_structured", fail)
     assert claim_agent(_state())["claim_report"]["status"] == "failed"
+
+
+def _judge(scope: str, stance: str, url: str = FACT_CHECK["url"]) -> SourceJudgement:
+    return SourceJudgement(url=url, scope=scope, stance=stance, source_claim="c", note_ar="n")  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "status,sources,expected",
+    [
+        # Snopes: the ship did not get stuck *again*. It says nothing about the first time.
+        ("refuted", [_judge("other_claim", "refutes")], "unverified"),
+        ("refuted", [_judge("background", "refutes")], "unverified"),
+        ("refuted", [_judge("other_claim", "refutes"), _judge("same_claim", "supports", NEWS["url"])], "supported"),
+        ("mixed", [_judge("other_claim", "refutes"), _judge("same_claim", "supports", NEWS["url"])], "supported"),
+        ("supported", [_judge("other_claim", "supports")], "unverified"),
+        ("refuted", [_judge("same_claim", "refutes")], "refuted"),
+        ("mixed", [_judge("same_claim", "refutes"), _judge("same_claim", "supports", NEWS["url"])], "mixed"),
+    ],
+)
+def test_only_sources_about_the_same_claim_decide(
+    status: str, sources: List[SourceJudgement], expected: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_llm(monkeypatch, ClaimExtraction(claims=[STATEMENT]),
+              ClaimAssessment(status=status, confidence=0.9, explanation_ar="شرح النموذج", sources=sources))  # type: ignore[arg-type]
+    monkeypatch.setattr(claim_mod, "search_fact_checks", lambda q, lang: [FACT_CHECK])
+    monkeypatch.setattr(claim_mod, "search_web", lambda q: [NEWS])
+    report = claim_agent(_state())["claim_report"]
+    assert report["overall"] == expected
+    assert report["refuted_by_fact_check"] is (expected == "refuted")
+    assert (report["claims"][0]["explanation_ar"] == "شرح النموذج") is (status == expected)
+
+
+def test_the_form_date_is_context_not_a_statement(monkeypatch: pytest.MonkeyPatch) -> None:
+    prompts: List[str] = []
+    date_only = STATEMENT.model_copy(update={"statement_ar": "التاريخ المزعوم للحدث هو 24 مارس 2021."})
+
+    def fake(prompt: str, model: Any, **_: Any) -> Any:
+        prompts.append(prompt)
+        if model is ClaimExtraction:
+            return ClaimExtraction(claims=[STATEMENT, date_only])
+        return ClaimAssessment(status="supported", confidence=0.9, explanation_ar="x", sources=[_judge("same_claim", "supports")])
+
+    monkeypatch.setattr(claim_mod, "invoke_structured", fake)
+    monkeypatch.setattr(claim_mod, "search_fact_checks", lambda q, lang: [FACT_CHECK])
+    monkeypatch.setattr(claim_mod, "search_web", lambda q: [NEWS])
+    state = {**_state(), "case_context": {"asserted_date": "2021-03-24", "asserted_place": "قناة السويس",
+                                          "facts_ar": ["السفينة عالقة.", "التاريخ المزعوم للحدث هو 24 مارس 2021."]}}
+    report = claim_agent(state)["claim_report"]
+    assert len(report["claims"]) == 1
+    assert "التاريخ المزعوم" not in prompts[0] and "event date 2021-03-24" in prompts[1]

@@ -36,8 +36,8 @@ Three problems drive every design decision. Keep them in mind when making trade-
    Missing EXIF and compression artifacts are therefore *not* evidence of tampering. The
    red team exists to challenge exactly this kind of weak evidence, and a guilty verdict
    needs strong evidence under fixed rules.
-3. **Cost and availability.** Only free tiers are used: Gemini first, then OpenRouter's free
-   models, so a live demo survives one provider's rate limit. The local Ollama fallback was
+3. **Cost and availability.** Only free tiers are used: Gemini and Cloudflare Workers AI share the
+   tasks and OpenRouter's free models are the last resort, so a live demo survives one provider's rate limit. The local Ollama fallback was
    removed at the owner's request on 2026-12-17; without a network only cached cases answer.
 
 ## Layout
@@ -105,7 +105,8 @@ python -m agents.image_text setup         # download the OCR models once (~100 M
 ```
 
 Dependencies go in `requirements.txt` (note: `requirements.md` is a spec document, not the
-pip file). Secrets (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, optional `FACTCHECK_API_KEY` and
+pip file). Secrets (`GEMINI_API_KEY`, `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`,
+`OPENROUTER_API_KEY`, optional `FACTCHECK_API_KEY` and
 `SERPER_API_KEY`) live in `.env`, loaded by
 `config.py`; commit a `.env.example`, never `.env`. The live app reads the same keys from
 GitHub Codespaces secrets.
@@ -124,8 +125,10 @@ gh codespace ssh   -c osint-app-7vqpqxgx976jhwqwx -- tail -50 /tmp/app.log
 To deploy a code change to the codespace: push to `main`, then in the codespace
 `git pull --ff-only && setsid bash .devcontainer/start.sh`. When requirements change, install
 them with the CPU index as `setup.sh` does (`--extra-index-url https://download.pytorch.org/whl/cpu`).
-On the codespace torchvision is removed (no CPU build matches torch 2.15; a mismatched one
-breaks transformers), so OCR is unavailable there. `start.sh` runs the Flask UI on
+On the codespace `setup.sh` then replaces torch with the CPU pair torch 2.14.1 + torchvision
+0.29.1, because no CPU torchvision matches torch 2.15 and a mismatched one breaks transformers;
+installing requirements again brings 2.15 back, so reinstall the pair after it. OCR works there
+since 2026-12-18 (models in `~/.EasyOCR/model`). `start.sh` runs the Flask UI on
 port 8501 (log `/tmp/app.log`). Behind the
 Codespaces proxy every visitor connects from 127.0.0.1, so admin access refuses requests with
 proxy headers unless `ADMIN_CODE` is set and entered.
@@ -217,7 +220,8 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
 - `claim_agent`: extracts up to three checkable statements from the text and checks them
   against the Google Fact Check Tools API and news search, and checks people the post names
   against Wikidata (death dates). It may cite only URLs it actually retrieved; no sources
-  means "unverified", never "false".
+  means "unverified", never "false". Each source is first labelled same_claim, other_claim or
+  background, and only a same_claim source can refute; the event's date is given to the model.
 
 **Stage 2 — evidence matrix** (sequential; rules in `evaluation/EVIDENCE_RULES.md`)
 - `core/evidence.py` turns each completed report into evidence items. Each item's strength
@@ -252,9 +256,13 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
 `Inconclusive` (`False Claim` = خبر كاذب, added 2026-12-14 with PIPELINE_VERSION 7).
 
 **Stage 3 — LLMRouter** (`config.py`)
-- Text and vision: Gemini `gemini-3.5-flash-lite`, then OpenRouter free models. The red team
-  and the report writer use `tier="court"` (name kept for `.env` compatibility), which puts
-  the stronger `COURT_MODEL` (`gemini-3.5-flash`) first. Temperature is 0 by default.
+- `TASK_TIERS` in `config.py` gives each task its first model (owner's decision, 2026-12-18):
+  vision and claim extraction on Gemini `gemini-3.5-flash-lite`; search plan and same-story
+  checks on Cloudflare Gemma 4 26B; claim judgement and the red team on Cloudflare
+  `gpt-oss-120b`; the report on `COURT_MODEL` (`gemini-3.5-flash`). Each falls back to the
+  other providers, OpenRouter last. Temperature is 0 by default.
+- The owner wanted DeepSeek V4.1 Flash for the reasoning tasks; Cloudflare's free plan refuses
+  it (HTTP 403, checked 2026-12-18). `CLOUDFLARE_REASONING_MODEL` changes the model.
 - Groq was removed on 2026-12-06: it returns HTTP 403 from the owner's network.
 - No local fallback: Ollama was removed on 2026-12-17 at the owner's request. With no key set,
   `invoke_with_fallback` raises `LLMUnavailableError` and the agent reports `status="failed"`.
@@ -429,9 +437,11 @@ Known facts and limits:
   copy in 8 of 10 runs (2 of 12 before); 3 of 5 edited posts judged Digitally
   Manipulated (the other two Inconclusive: Lens found no original) and no genuine photo called
   edited. Before amendment 11 one genuine photo was, because its oldest copy was colour-graded.
-  Both cases tried on the codespace gave no false accusation. Open problems: the text agent
+  Both cases tried on the codespace gave no false accusation. The text agent had
   called the true Ever Given post a False Claim (it read a Snopes page about the ship getting
-  stuck *again* as refuting the 2021 event); ORB matched a Hajj photo to the edited canal image
+  stuck *again* as refuting the 2021 event); fixed by amendment 12 (PIPELINE_VERSION 14), and a
+  live check of four true and three false statements then came out right with Gemini (with
+  `gpt-oss-120b` one false statement, "stuck again", came out mixed instead of refuted). Open problem: ORB matched a Hajj photo to the edited canal image
   through the spliced patch and gave it out-of-context evidence.
 
 - The owner's connection exits through a datacenter/VPN IP (Datacamp Limited, US): Groq and

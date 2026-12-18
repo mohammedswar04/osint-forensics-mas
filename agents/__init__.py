@@ -32,7 +32,7 @@ from pydantic import BaseModel, ValidationError
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from config import LLMRouter, Tier, get_router, get_settings
+from config import TASK_TIERS, LLMRouter, Tier, get_router, get_settings
 
 if TYPE_CHECKING:
     from core.cache_manager import ForensicCacheManager
@@ -164,10 +164,13 @@ def invoke_structured(
 ) -> ModelT:
     """Ask for JSON matching ``model``; validate, and retry once with the validation error.
 
+    ``config.TASK_TIERS`` decides which provider serves the task first; ``tier`` applies only to
+    tasks it does not list.
     Raises :class:`config.LLMUnavailableError` when no backend answers and
     :class:`StructuredOutputError` when the second answer is still invalid.
     """
     active_router = router or get_router()
+    tier = TASK_TIERS.get(model.__name__, tier)
     schema = json.dumps(model.model_json_schema(), ensure_ascii=False)
     full_prompt = (
         f"{prompt}\n\n"

@@ -53,7 +53,8 @@ VERDICT_VALUES: tuple[str, ...] = tuple(v.value for v in Verdict)
 # 11 = independent outlets counted by owner (Wikidata ownership), owner shown in the report (2026-12-17).
 # 13 = the edit finding needs two sites showing the same difference, another shot of the same
 #      scene is no longer a copy, reverse search of uploads with consent (2026-12-18).
-PIPELINE_VERSION = "13"
+# 14 = a source about another event or claim no longer refutes a statement (2026-12-18).
+PIPELINE_VERSION = "14"
 
 
 class FinalVerdict(TypedDict):

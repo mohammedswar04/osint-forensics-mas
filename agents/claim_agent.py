@@ -8,7 +8,7 @@ The image agents can show that a photo is genuine and unedited while the post's 
    fact-checking organisations; free, needs an API key with that API enabled);
 3. searches the web and news for each statement (the same engines as the OSINT agent);
 4. asks the text model to compare each statement with the sources found, citing only URLs that
-   were actually retrieved;
+   were actually retrieved; a source about another event or another claim never refutes it;
 5. checks fixed facts about people the post names against Wikidata: a person said to act at
    the event who had died before it, or a death date that differs from the one claimed.
 
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import date
 from typing import Any, Dict, List, Literal, Optional, Tuple
 from urllib.parse import urlparse
@@ -52,6 +53,12 @@ NEWS_RESULTS = 5
 MAX_SOURCES_PER_CLAIM = 10
 
 Stance = Literal["supports", "refutes", "unrelated", "unclear"]
+# What a source is about: the statement itself (same event, same time), a different event or
+# claim that shares its names (a hoax that a ship got stuck "again"), or background only.
+SourceScope = Literal["same_claim", "other_claim", "background"]
+# The form's date and place fields are appended to the claim text under these labels. They say
+# when and where; they are not statements of their own.
+FORM_FIELD_RE = re.compile(r"(?:التاريخ|المكان)\s+المزعوم|\b(?:claimed|alleged)\s+(?:date|place|location)\b", re.IGNORECASE)
 ClaimStatus = Literal["supported", "refuted", "mixed", "unverified"]
 
 STATUS_AR: Dict[str, str] = {
@@ -61,6 +68,9 @@ STATUS_AR: Dict[str, str] = {
     "unverified": "لم يُعثر على مصادر كافية",
     "not_checkable": "لا يتضمن ادعاءً واقعياً قابلاً للتحقق",
 }
+
+OFF_TOPIC_AR = "بعض المصادر التي عُثر عليها تتناول حدثاً أو ادعاءً آخر يشبه هذه العبارة، فلم تُحتسب نفياً لها ولا تأييداً."
+NO_DIRECT_SOURCE_AR = "لا يتناول أي مصدر مما عُثر عليه هذه العبارة نفسها بنفي مباشر أو تأييد مباشر يكفي للحكم عليها."
 
 
 class CheckableClaim(BaseModel):
@@ -88,6 +98,10 @@ class ClaimExtraction(BaseModel):
 
 class SourceJudgement(BaseModel):
     url: str
+    source_claim: str = Field(description="The exact claim this source reports or reviews, in a few English words, with its date")
+    scope: SourceScope = Field(
+        description="same_claim only if source_claim is the statement itself: same event, same time, same assertion"
+    )
     stance: Stance
     note_ar: str = Field(description="What this source says about the statement, one Arabic sentence")
 
@@ -280,7 +294,8 @@ def _extract_claims(text: str) -> ClaimExtraction:
         "published sources: who did what, when, where, what was announced, patented, measured or "
         "said. The text is already reduced to the post's facts; skip anything that is still an opinion, "
         "question, prediction, slogan or hashtag. Keep each statement as close to that wording as possible "
-        "and do not add facts. For each, give a short Arabic "
+        "and do not add facts. The date and place alone are not a statement: keep them inside the statement "
+        "of what happened. For each, give a short Arabic "
         "and a short English search query. If there is nothing checkable, return an empty list and "
         "say why in not_checkable_reason_ar.\n"
         "Also list in entity_checks each named, real person the post shows or quotes at the event "
@@ -290,16 +305,48 @@ def _extract_claims(text: str) -> ClaimExtraction:
     return invoke_structured(prompt, ClaimExtraction)
 
 
-def _assess(claim: CheckableClaim, sources: List[Dict[str, Any]]) -> ClaimAssessment:
+def _when_and_where(state: InvestigationState) -> str:
+    """The event's date and place for the assessment; the post's own date when it states none."""
+    context = state.get("case_context") or {}
+    place = str(context.get("asserted_place") or "not stated")
+    if context.get("asserted_date"):
+        return f"event date {context['asserted_date']} (as the post states); place: {place}"
+    published = str((state.get("source_metadata") or {}).get("published_time") or "")[:10]
+    posted = f"post published {published}" if published else f"post submitted {date.today().isoformat()}"
+    return f"event date not stated, {posted}; place: {place}"
+
+
+def _settle(status: ClaimStatus, sources: List[SourceJudgement]) -> Tuple[ClaimStatus, List[SourceJudgement]]:
+    """Drop stances of sources about something else, then keep only a status the rest can carry."""
+    kept: List[SourceJudgement] = []
+    for source in sources:
+        off_topic = source.scope == "other_claim" or (source.scope == "background" and source.stance == "refutes")
+        kept.append(source.model_copy(update={"stance": "unrelated"}) if off_topic else source)
+    stances = {s.stance for s in kept}
+    if status in {"refuted", "mixed"} and "refutes" not in stances:
+        status = "supported" if "supports" in stances else "unverified"
+    elif status == "supported" and "supports" not in stances:
+        status = "unverified"
+    return status, kept
+
+
+def _assess(claim: CheckableClaim, sources: List[Dict[str, Any]], when_where: str = "not stated") -> ClaimAssessment:
     prompt = (
         "ROLE: Fact-checker comparing one statement with retrieved sources.\n"
         f"{UNTRUSTED_NOTICE}\n\n"
-        f"STATEMENT (ar): {claim.statement_ar}\nSTATEMENT (en): {claim.statement_en}\n\n"
+        f"STATEMENT (ar): {claim.statement_ar}\nSTATEMENT (en): {claim.statement_en}\n"
+        f"WHEN AND WHERE: {when_where}\n\n"
         f"{wrap_untrusted('retrieved_sources', compact_json(sources, 7000), 7500)}\n\n"
         "Rules:\n"
         "- Use ONLY the retrieved sources above. Cite a source only by its exact url from that list.\n"
+        "- Judge the statement as of the event date above, not as of today. 'It is no longer so' does not refute it.\n"
+        "- For each source first write source_claim: what exactly it reports or reviews (a fact-check record "
+        "gives it after 'Claim:'). Then set scope. Same names are not enough: a fact-check about the event "
+        "happening AGAIN, about another date, or about a photo, video, cause or conspiracy linked to the event "
+        "is 'other_claim', and its 'False' rating says nothing about the statement.\n"
+        "- A date that differs by a day or two, or falls within an event lasting several days, is not a contradiction.\n"
         "- 'supported': at least one relevant source confirms the statement and none refutes it.\n"
-        "- 'refuted': a fact-check rating or a reliable source says the statement is false or misleading.\n"
+        "- 'refuted': a fact-check rating or a reliable source whose scope is same_claim says the statement is false or misleading.\n"
         "- 'mixed': relevant sources disagree.\n"
         "- 'unverified': no source addresses the statement. This is NOT evidence that it is false.\n"
         "- A source that only repeats the same post or another social-media post is weak; say so.\n"
@@ -325,9 +372,13 @@ def claim_agent(state: InvestigationState) -> Dict[str, Any]:
     """LangGraph node: verify the post's factual statements against fact-checks and the web."""
     try:
         # The facts only (situation analysis), or the cleaned text and page description.
-        text = "\n".join(post_facts(state)) or state.get("claim_text", "")
+        facts = post_facts(state)
+        text = "\n".join([f for f in facts if not FORM_FIELD_RE.match(f)] or facts) or state.get("claim_text", "")
 
         extraction = _extract_claims(text)
+        # A "statement" that only repeats the form's date or place field is not one the post makes.
+        extraction.claims = [c for c in extraction.claims if not FORM_FIELD_RE.match(c.statement_ar.strip())]
+        when_where = _when_and_where(state)
         entity_errors: List[str] = []
         wikidata_checks = check_entities(extraction.entity_checks, entity_errors)
         if not extraction.claims:
@@ -369,7 +420,7 @@ def claim_agent(state: InvestigationState) -> Dict[str, Any]:
                 )
                 continue
             try:
-                assessment = _assess(claim, sources)
+                assessment = _assess(claim, sources, when_where)
             except Exception as exc:
                 errors.append(f"assessment: {type(exc).__name__}: {str(exc)[:120]}")
                 assessment = ClaimAssessment(
@@ -377,6 +428,7 @@ def claim_agent(state: InvestigationState) -> Dict[str, Any]:
                     confidence=0.0,
                     explanation_ar="تعذّر تقييم المصادر آلياً، فتبقى العبارة غير محققة.",
                 )
+            settled_status, judged = _settle(assessment.status, [s for s in assessment.sources if s.url in known_urls])
             # Only URLs that were really retrieved are kept; anything else was invented.
             cited = [
                 {
@@ -386,17 +438,16 @@ def claim_agent(state: InvestigationState) -> Dict[str, Any]:
                     "kind": known_urls[s.url]["kind"],
                     "rating": known_urls[s.url].get("rating", ""),
                 }
-                for s in assessment.sources
-                if s.url in known_urls
+                for s in judged
             ]
             dropped = len(assessment.sources) - len(cited)
             if dropped:
                 errors.append(f"assessment cited {dropped} URL(s) that were not retrieved; dropped")
-            status = assessment.status
-            if status in {"supported", "refuted", "mixed"} and not any(
-                c["stance"] in {"supports", "refutes"} for c in cited
-            ):
-                status = "unverified"
+            status = settled_status
+            explanation = assessment.explanation_ar
+            if status != assessment.status:
+                # The model's explanation argues for the status that was just rejected.
+                explanation = OFF_TOPIC_AR if any(s.scope == "other_claim" for s in judged) else NO_DIRECT_SOURCE_AR
             results.append(
                 {
                     "statement_ar": claim.statement_ar,
@@ -404,7 +455,7 @@ def claim_agent(state: InvestigationState) -> Dict[str, Any]:
                     "status": status,
                     "status_ar": STATUS_AR[status],
                     "confidence": assessment.confidence if status != "unverified" else min(assessment.confidence, 0.3),
-                    "explanation_ar": assessment.explanation_ar,
+                    "explanation_ar": explanation,
                     "sources": cited,
                     "fact_checks_found": sum(1 for s in sources if s["kind"] == "fact_check"),
                 }

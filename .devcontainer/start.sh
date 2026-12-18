@@ -14,7 +14,7 @@ SECRETS_FILE=/workspaces/.codespaces/shared/.env
 if [ -f "$SECRETS_FILE" ]; then
     while IFS='=' read -r key value; do
         case "$key" in
-            GEMINI_API_KEY|OPENROUTER_API_KEY|FACTCHECK_API_KEY|SERPER_API_KEY|APP_ACCESS_CODE|ADMIN_CODE)
+            GEMINI_API_KEY|OPENROUTER_API_KEY|CLOUDFLARE_API_TOKEN|CLOUDFLARE_ACCOUNT_ID|FACTCHECK_API_KEY|SERPER_API_KEY|APP_ACCESS_CODE|ADMIN_CODE)
                 value="${value%$'\r'}"; value="${value%\"}"; value="${value#\"}"
                 # A secret saved as "NAME=value" (the name pasted into the value field) reaches us
                 # as NAME="NAME=value"; Gemini then answers API_KEY_INVALID. Drop the repeated name.
