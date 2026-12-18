@@ -219,8 +219,8 @@ The rules are frozen in `evaluation/EVIDENCE_RULES.md`; any later change is logg
 4. **Report.** The model writes the Arabic report around the computed verdict. A report that
    names another verdict is replaced by a fixed template.
 
-The report writer uses `COURT_MODEL` (default `gemini-3.5-flash`); the red team and the claim
-judgement use Cloudflare's `gpt-oss-120b`; search planning and same-story checks use `gemini-3.5-flash-lite`.
+The report writer, search planning and same-story checks use `gemini-3.5-flash-lite`; the red team
+and the claim judgement use Cloudflare's `gpt-oss-120b`; `COURT_MODEL` (`gemini-3.5-flash`) is a reserve.
 Every task falls back to the other providers (see design.md, section 6). Temperature is 0
 by default.
 
@@ -231,7 +231,7 @@ by default.
 - `final_verdict.confidence` — float 0.0–1.0.
 - `final_verdict.detailed_arabic_report` — Modern Standard Arabic, right-to-left.
 
-The UI shows the live agent graph, the post image with differing regions framed vs its aligned older copy, the AI-probability gauge, historical
+The UI shows the live agent graph, the post image with differing regions framed vs its aligned older copy, the AI-image classifier score with its reading against the threshold, historical
 source links with reverse-search links, the claim check and the evidence matrix, and exports
 an Arabic report (PDF with WeasyPrint, standalone HTML when its system libraries are missing). English output is
 available for English claims (`language="en"`), but the detailed report is always

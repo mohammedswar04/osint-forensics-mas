@@ -48,6 +48,7 @@ from agents import temp_share
 from agents.image_text import read_image_text, search_queries_from_text
 from config import get_settings
 from core import factcheck_archive
+from core.evidence import UNCLEAR_RATING, known_rating_kind
 from core.image_match import compare_with_copy, confirm_match
 from core.state import InvestigationState
 from core.text_facts import post_facts
@@ -76,6 +77,9 @@ MAX_IMAGE_DOWNLOADS = 14
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MATCH_MAX_HAMMING = 8
 RECYCLE_TOLERANCE_DAYS = 1
+# An event can last days (the Ever Given was stuck for six), so a copy telling the same story this
+# many days before the claimed date is a photo of the same event, not a recycled one.
+SAME_EVENT_WINDOW_DAYS = 7
 # Candidate images and page dates are fetched this many at a time; http_get keeps its
 # per-host delay, so one site is still not hit faster than before.
 PARALLEL_FETCHES = 6
@@ -462,6 +466,75 @@ def factcheck_image_search(image_url: str) -> List[Dict[str, Any]]:
     return found
 
 
+class RatingMeaning(BaseModel):
+    index: int = Field(ge=0)
+    rating_ar: str = Field(default="", description="The rating translated into Arabic, a few words")
+    meaning: Literal["ai_generated", "altered", "out_of_context", "false", "true", "mixed", "unknown"]
+    same_claim: bool = Field(description="True only if the reviewed claim asserts what the post asserts")
+
+
+class RatingReading(BaseModel):
+    ratings: List[RatingMeaning]
+
+
+_MEANING_KIND: Dict[str, str] = {
+    "ai_generated": "factcheck_match_ai",
+    "altered": "factcheck_match_altered",
+    "out_of_context": "factcheck_match_context",
+    "false": "factcheck_match_false",
+    "true": "factcheck_match_true",
+}
+
+
+def read_ratings(claim: str, matches: List[Dict[str, Any]]) -> Optional[str]:
+    """Set ``rating_kind`` and ``same_claim`` on each fact-check, and ``rating_ar`` where it was translated.
+
+    Ratings in plain English or Arabic are read by fixed words. Publishers write them in any
+    language, so one call translates the rest; what stays unread counts neither for nor against
+    the post. The same call says whether the review is about the post's own claim: one photo can
+    be reviewed for several claims, and a rating speaks only for the claim it reviewed. Updates ``matches`` in place and returns an error string when the call fails.
+    """
+    if not matches:
+        return None
+    unread = set()
+    for i, match in enumerate(matches):
+        kind = known_rating_kind(str(match.get("rating") or ""), str(match.get("title") or ""))
+        match["rating_kind"] = kind or UNCLEAR_RATING
+        if kind is None and str(match.get("rating") or "").strip():
+            unread.add(i)
+    listing = "\n".join(
+        f"[{i}] rating: {str(m.get('rating') or '-')[:200]} | review title: {m.get('title') or '-'} | claim reviewed: {(m.get('claim_text') or '-')[:300]}"
+        for i, m in enumerate(matches)
+    )
+    prompt = (
+        "You read the ratings that fact-checkers gave to a claim about a photo. They may be in any language.\n"
+        f"{UNTRUSTED_NOTICE}\n\n{wrap_untrusted('post', claim, 1500)}\n\n{wrap_untrusted('ratings', listing, 5000)}\n\n"
+        "For every numbered rating give rating_ar (its translation into Arabic, a few words) and meaning, judged from "
+        "the RATING's own words; the title and the claim only help to understand it:\n"
+        "- 'true': the claim is true or mostly true.\n"
+        "- 'false': the claim is false or mostly false, with no word on how the photo is false.\n"
+        "- 'ai_generated', 'altered' (edited photo), 'out_of_context' (misleading, old or unrelated photo): the rating says so, "
+        "or it says false and the title says how.\n"
+        "- 'mixed': half true, unproven or disputed.\n"
+        "- 'unknown': not a judgement, or you cannot tell. Never guess.\n"
+        "Also give same_claim: true only if the reviewed claim asserts the same thing as the post. A different claim "
+        "about the same event, person or photo (what happened before, why, another detail) is false."
+    )
+    try:
+        result = invoke_structured(prompt, RatingReading)
+    except Exception as exc:
+        return f"fact-check ratings: {type(exc).__name__}: {str(exc)[:160]}"
+    for item in result.ratings:
+        if item.index >= len(matches):
+            continue
+        match = matches[item.index]
+        match["same_claim"] = item.same_claim
+        if item.index in unread:
+            match["rating_kind"] = _MEANING_KIND.get(item.meaning, UNCLEAR_RATING)
+            match["rating_ar"] = item.rating_ar.strip()[:80]
+    return None
+
+
 def _excluded_urls(state: InvestigationState) -> set[str]:
     return {factcheck_archive.normalize_url(u) for u in state.get("excluded_sources") or [] if u}
 
@@ -495,9 +568,9 @@ def _find_factchecks(state: InvestigationState, claim: str, errors: List[str]) -
         {**m, "page_url": m["review_url"], "snippet": f"{m.get('claim_text', '')} | {m.get('rating', '')}"}
         for m in unique.values()
     ]
-    story_error = check_story_consistency(claim, matches)
-    if story_error:
-        errors.append(story_error)
+    for error in (read_ratings(claim, matches), check_story_consistency(claim, matches)):
+        if error:
+            errors.append(error)
     status["matches"] = len(matches)
     return matches, status
 
@@ -973,6 +1046,24 @@ def check_story_consistency(claim: str, matches: List[Dict[str, Any]]) -> Option
 # Agent -----------------------------------------------------------------------------------
 
 
+def same_event_copy_date(matches: List[Dict[str, Any]], claimed: Optional[date]) -> Optional[date]:
+    """Date of the earliest copy when it shows the photo comes from the claimed event itself.
+
+    The earliest copy must tell the same story and be at most ``SAME_EVENT_WINDOW_DAYS`` older
+    than the claimed date. A copy of unknown story does not count, and an earlier copy with a
+    different story cancels it.
+    """
+    dated = [(d, m) for m in matches if (d := parse_date(m.get("earliest_date")))]
+    if claimed is None or not dated:
+        return None
+    first = min(d for d, _ in dated)
+    if not RECYCLE_TOLERANCE_DAYS < (claimed - first).days <= SAME_EVENT_WINDOW_DAYS:
+        return None
+    if any(m.get("story") == "different_story" and (claimed - d).days > RECYCLE_TOLERANCE_DAYS for d, m in dated):
+        return None
+    return first if any(d == first and m.get("story") == "same_story" for d, m in dated) else None
+
+
 def _summary(
     is_recycled: Optional[bool],
     earliest: Optional[str],
@@ -981,6 +1072,7 @@ def _summary(
     *,
     time_sensitive: bool = True,
     different_story: Optional[List[Dict[str, Any]]] = None,
+    same_event: bool = False,
 ) -> str:
     if match_count == 0:
         return (
@@ -999,6 +1091,12 @@ def _summary(
             f"عُثر على {match_count} تطابق مؤكد للصورة، وأقدم ظهور معروف لها في {earliest or 'تاريخ غير معروف'}، "
             "ولم يُعثر على استخدام لها بقصة مختلفة. عمر الصورة غير ذي صلة بهذا النوع من المنشورات، "
             "فوجود نسخ أقدم منها لا يُعد دليلاً على التضليل."
+        )
+    if same_event:
+        return (
+            f"عُثر على {match_count} تطابق مؤكد للصورة، وأقدم ظهور معروف لها في {earliest} بالقصة نفسها، أي قبل "
+            f"التاريخ المزعوم ({claimed.isoformat() if claimed else 'غير محدد'}) بأيام قليلة. قد يمتد الحدث أياماً، "
+            "فلا يُعد ذلك إعادة تدوير، لكن الصورة قد لا تُظهر آخر تطوراته."
         )
     if is_recycled:
         return (
@@ -1022,7 +1120,7 @@ def _factcheck_summary(matches: List[Dict[str, Any]]) -> str:
         return ""
     first = matches[0]
     return (
-        f"الصورة نفسها سبق أن دققها {first.get('publisher') or 'مدقق حقائق'} وصنّفها «{first.get('rating') or 'غير محدد'}» "
+        f"الصورة نفسها سبق أن دققها {first.get('publisher') or 'مدقق حقائق'} وصنّفها «{first.get('rating_ar') or first.get('rating') or 'غير محدد'}» "
         f"({len(matches)} تحقيق منشور). "
     )
 
@@ -1039,7 +1137,9 @@ def plan_step(inv: InvestigationState, purpose: Literal["image", "story"] = "ima
     reference = _reference_date(inv)
     image_subject = str((inv.get("case_context") or {}).get("image_subject_ar") or "") if purpose == "image" else ""
     plan, plan_error = _plan_queries(claim, reference, image_subject, purpose)
-    claimed = parse_date(plan.claimed_event_date)
+    # The facts-only reading may leave out the date typed in the form; the situation analysis,
+    # which reads the whole post, still has it.
+    claimed = parse_date(plan.claimed_event_date) or parse_date((inv.get("case_context") or {}).get("asserted_date"))
     return {
         "claim": claim,
         "reference_date": reference.isoformat(),
@@ -1078,11 +1178,16 @@ def image_text_step(inv: InvestigationState, claimed: Optional[date]) -> Dict[st
     return {"image_text": image_text, "results": results, "errors": errors, "successes": successes}
 
 
+def _clear_ratings(matches: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Reviews that can settle this post: a readable rating of the post's own claim."""
+    return [m for m in matches if m.get("rating_kind") != UNCLEAR_RATING and m.get("same_claim") is not False]
+
+
 def factcheck_step(inv: InvestigationState, claim: str) -> Dict[str, Any]:
-    """Published fact-checks of the image; Google Lens only when none matched; the post link's first capture."""
+    """Published fact-checks of the image; Google Lens unless one gives a clear rating; the post link's first capture."""
     errors: List[str] = []
     factcheck_matches, factcheck_status = _find_factchecks(inv, claim, errors)
-    if factcheck_matches:
+    if _clear_ratings(factcheck_matches):
         reverse_results, reverse_status = [], {
             "status": "skipped",
             "reason_ar": "عُثر على تحقيق منشور للصورة نفسها، فلم يُستهلك رصيد البحث العكسي.",
@@ -1191,14 +1296,15 @@ def image_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
     case_context = inv.get("case_context") or {}
     time_sensitive = bool(case_context.get("time_sensitive", True))
 
+    same_event = same_event_copy_date(matches, claimed_date) if time_sensitive else None
     is_recycled: Optional[bool]
     if not time_sensitive or not matches or earliest is None or claimed_date is None:
         is_recycled = None
     else:
-        is_recycled = (claimed_date - earliest).days > RECYCLE_TOLERANCE_DAYS
+        is_recycled = same_event is None and (claimed_date - earliest).days > RECYCLE_TOLERANCE_DAYS
 
     confidence = 0.3
-    if factcheck_matches:
+    if _clear_ratings(factcheck_matches):
         confidence = 0.9
     elif different_story:
         confidence = 0.8
@@ -1230,6 +1336,7 @@ def image_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
         "confirmed_matches": matches,
         "copy_comparison": comparison,
         "is_recycled": is_recycled,
+        "same_event_earlier": same_event is not None,
         "time_sensitive": time_sensitive,
         "context_consistency": {
             "same_story": sum(1 for m in matches if m.get("story") == "same_story"),
@@ -1256,6 +1363,7 @@ def image_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
             len(matches),
             time_sensitive=time_sensitive,
             different_story=different_story,
+            same_event=same_event is not None,
         )
         + " "
         + comparison["summary_ar"],

@@ -1,4 +1,4 @@
-"""LLMRouter: court tier ordering, temperature, and fallback when cloud calls raise (no network)."""
+"""LLMRouter: order of the models, temperature, and fallback when cloud calls raise (no network)."""
 
 from __future__ import annotations
 
@@ -46,26 +46,20 @@ def _router(monkeypatch: pytest.MonkeyPatch, log: List[str], failing: set[str], 
     return router
 
 
-def test_court_tier_uses_the_strong_model_first(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_small_quotas_are_used_only_after_the_base_models_fail(monkeypatch: pytest.MonkeyPatch) -> None:
     log: List[str] = []
-    router = _router(monkeypatch, log, set())
-    assert router.invoke_with_fallback("q", tier="court") == "answer from gemini:strong"
-    assert router.invoke_with_fallback("q") == "answer from gemini:fast"
-
-
-def test_court_falls_back_to_fast_model_then_openrouter(monkeypatch: pytest.MonkeyPatch) -> None:
-    log: List[str] = []
-    router = _router(monkeypatch, log, {"gemini:strong", "gemini:fast"}, openrouter_api_key="o")
-    answer = router.invoke_with_fallback("q", tier="court")
-    assert log == ["gemini:strong", "gemini:fast", "openrouter"]
-    assert answer == "answer from openrouter"
+    failing = {"gemini:fast", "cloudflare:think", "gemini:strong"}
+    router = _router(monkeypatch, log, failing, **ALL_KEYS)
+    assert router.invoke_with_fallback("q") == "answer from openrouter"
+    assert log == ["gemini:fast", "cloudflare:think", "gemini:strong", "openrouter"]
 
 
 def test_everything_failing_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     log: List[str] = []
     router = _router(monkeypatch, log, {"gemini:strong", "gemini:fast", "openrouter"}, openrouter_api_key="o")
     with pytest.raises(config.LLMUnavailableError):
-        router.invoke_with_fallback("q", tier="court")
+        router.invoke_with_fallback("q")
+    assert log[-1] == "openrouter"
 
 
 def test_no_key_raises_without_calling_any_model(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -88,11 +82,10 @@ ALL_KEYS = {
 @pytest.mark.parametrize(
     ("tier", "vision", "expected"),
     [
-        ("default", False, ["gemini:fast", "cloudflare:think", "openrouter"]),
-        ("court", False, ["gemini:strong", "gemini:fast", "cloudflare:think", "openrouter"]),
-        ("reasoning", False, ["cloudflare:think", "gemini:fast", "openrouter"]),
-        ("light", False, ["gemini:fast", "cloudflare:think", "cloudflare:gemma", "openrouter"]),
-        ("default", True, ["gemini:look", "cloudflare:gemma", "openrouter"]),
+        ("default", False, ["gemini:fast", "cloudflare:think", "gemini:strong", "openrouter"]),
+        ("reasoning", False, ["cloudflare:think", "gemini:fast", "gemini:strong", "openrouter"]),
+        ("light", False, ["gemini:fast", "cloudflare:think", "cloudflare:gemma", "gemini:strong", "openrouter"]),
+        ("default", True, ["gemini:look", "cloudflare:gemma", "gemini:strong", "openrouter"]),
     ],
 )
 def test_each_tier_has_its_own_order_and_openrouter_is_last(
@@ -133,7 +126,7 @@ def test_every_task_goes_to_its_assigned_tier() -> None:
         m.__name__: m
         for m in (
             claim_agent.ClaimExtraction, claim_agent.ClaimAssessment, osint_agent.SearchPlan, osint_agent.StoryCheck,
-            text_osint.StoryMatches, decision.RedTeamOutput, decision.ReportText,
+            osint_agent.RatingReading, text_osint.StoryMatches, decision.RedTeamOutput, decision.ReportText,
         )
     }
     assert set(models) == set(config.TASK_TIERS)  # a renamed answer model must not lose its route silently
@@ -173,6 +166,7 @@ class FlakyModel(FakeModel):
     [
         (["503 UNAVAILABLE"], True, ["gemini", "gemini"], 1),
         (["503 UNAVAILABLE", "503 UNAVAILABLE"], True, ["gemini", "gemini", "cloudflare"], 1),
+        (["Error code: 429"], True, ["gemini", "gemini"], 1),
         (["429 RESOURCE_EXHAUSTED requests per day"], True, ["gemini", "cloudflare"], 0),
         (["503 UNAVAILABLE"], False, ["gemini", "cloudflare"], 0),
     ],
@@ -191,8 +185,39 @@ def test_a_busy_first_model_is_asked_once_more_only_on_request(
     assert log == asked and slept == [config.BUSY_RETRY_DELAY_S] * waits
 
 
-def test_only_the_story_check_asks_for_the_busy_retry() -> None:
+@pytest.mark.parametrize(
+    ("gemini_errors", "cloudflare_errors", "asked", "slept_s"),
+    [
+        # Both base models refuse for a moment; the last round reaches the first again.
+        (["503 UNAVAILABLE"] * 2, ["Error code: 429"], ["gemini", "gemini", "cloudflare", "gemini"], [5.0, 15.0]),
+        # Nobody answers: one last round, then the call fails.
+        (["503 UNAVAILABLE"] * 9, ["Error code: 429"] * 9, ["gemini", "gemini", "cloudflare", "gemini", "cloudflare"], [5.0, 15.0]),
+        # A spent quota or a broken answer is not asked again.
+        (["429 RESOURCE_EXHAUSTED requests per day"] * 9, ["bad request"] * 9, ["gemini", "cloudflare"], []),
+        (["429 RESOURCE_EXHAUSTED requests per day"] * 9, ["Error code: 429"], ["gemini", "cloudflare", "cloudflare"], [15.0]),
+    ],
+)
+def test_temporary_refusals_get_one_last_round(
+    monkeypatch: pytest.MonkeyPatch, gemini_errors: List[str], cloudflare_errors: List[str], asked: List[str], slept_s: List[float]
+) -> None:
+    log: List[str] = []
+    slept: List[float] = []
+    router = LLMRouter(_settings(cloudflare_api_token="c", cloudflare_account_id="a"))
+    gemini, cloudflare = FlakyModel("gemini", log, list(gemini_errors)), FlakyModel("cloudflare", log, list(cloudflare_errors))
+    monkeypatch.setattr(router, "_chain", lambda vision, tier: [("gemini:g", gemini), ("cloudflare:c", cloudflare)])
+    monkeypatch.setattr(config.time, "sleep", slept.append)
+    if len(cloudflare_errors) > 1:
+        with pytest.raises(config.LLMUnavailableError):
+            router.invoke_with_fallback("q", retry_busy=True)
+    else:
+        assert router.invoke_with_fallback("q", retry_busy=True) == f"answer from {asked[-1]}"
+    assert log == asked and slept == slept_s
+
+
+def test_the_tasks_that_wait_out_a_busy_model() -> None:
     from agents import invoke_structured
+    from agents.claim_agent import ClaimAssessment
+    from agents.decision import ReportText
     from agents.osint_agent import SearchPlan, StoryCheck
 
     seen: List[bool] = []
@@ -202,7 +227,7 @@ def test_only_the_story_check_asks_for_the_busy_retry() -> None:
             seen.append(retry_busy)
             raise config.LLMUnavailableError("stop")
 
-    for task in (StoryCheck, SearchPlan):
+    for task in (StoryCheck, ClaimAssessment, ReportText, SearchPlan):
         with pytest.raises(config.LLMUnavailableError):
             invoke_structured("q", task, router=Router())  # type: ignore[arg-type]
-    assert seen == [True, False]
+    assert seen == [True, True, True, False]

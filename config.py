@@ -4,14 +4,16 @@ Every LLM call in the project goes through :meth:`LLMRouter.invoke_with_fallback
 never instantiate provider clients themselves.
 
 Routing (each step runs only if the previous one raised, timed out or answered empty):
-    default   -> Gemini -> Cloudflare reasoning model -> OpenRouter (free models)
-    court     -> Gemini COURT_MODEL -> then the default chain (tier name kept for .env compatibility)
-    reasoning -> Cloudflare reasoning model -> Gemini -> OpenRouter
-    light     -> Gemini -> Cloudflare reasoning model -> Cloudflare Gemma (short timeout) -> OpenRouter
-    vision    -> Gemini -> Cloudflare Gemma -> OpenRouter (free vision models)
+    default   -> Gemini Flash Lite -> Cloudflare reasoning model -> reserve
+    reasoning -> Cloudflare reasoning model -> Gemini Flash Lite -> reserve
+    light     -> Gemini Flash Lite -> Cloudflare reasoning model -> Cloudflare Gemma (short timeout) -> reserve
+    vision    -> Gemini Flash Lite -> Cloudflare Gemma -> reserve
+
+The reserve is COURT_MODEL (Gemini Flash, 20 requests a day), then OpenRouter's free models (50 a
+day): both quotas are too small for regular work (owner's decision, 2026-12-18).
 
 ``TASK_TIERS`` assigns each task to a tier. Spreading the tasks over providers spreads them
-over separate free quotas; OpenRouter (50 requests a day) is only the last resort. The verdict
+over separate free quotas. The verdict
 itself is computed by fixed rules (agents/decision.py), not by any model.
 
 Model IDs are constants here and can be overridden from ``.env``. Providers retire models;
@@ -46,7 +48,8 @@ load_dotenv(PROJECT_ROOT / ".env")
 # Gemini (primary for text and vision). gemini-3.5-flash-lite answers in ~2 s.
 DEFAULT_REASONING_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_VISION_MODEL = "gemini-3.5-flash-lite"
-# Stronger model for the red team and the report writer; checked to be served on 2026-12-12.
+# Reserve for every task: stronger, but only 20 free requests a day. It wrote the reports until
+# 2026-12-18; the variable keeps its old name so existing .env files still work.
 DEFAULT_COURT_MODEL = "gemini-3.5-flash"
 
 # Free requests a day per Gemini model, shown in the admin dashboard. Google publishes no table;
@@ -92,7 +95,7 @@ DEFAULT_CACHE_PHASH_MAX_DISTANCE = 4
 DEFAULT_CACHE_COSINE_MIN = 0.90
 
 CacheMatchMode = Literal["and", "or"]
-Tier = Literal["default", "court", "reasoning", "light"]
+Tier = Literal["default", "reasoning", "light"]
 
 # Task (name of its Pydantic answer model) -> tier. Tasks not listed keep the caller's tier;
 # a call with an image always takes the vision chain.
@@ -101,16 +104,23 @@ TASK_TIERS: dict[str, Tier] = {
     "SearchPlan": "light",
     "StoryMatches": "light",
     "StoryCheck": "light",
+    "RatingReading": "light",
     "ClaimAssessment": "reasoning",
     "RedTeamOutput": "reasoning",  # another model than the one that wrote the claims and the report
-    "ReportText": "court",  # the user reads it, so the best Arabic writer comes first
+    "ReportText": "default",
 }
 
-# Tasks that ask their first model once more when it is overloaded (HTTP 503) before moving on.
-# The two models label the same image copies differently (2026-12-18: Gemini called 5-6 of 8 the
-# same story, gpt-oss-120b 0-2), so the answer should depend less on who happens to be busy.
-BUSY_RETRY_TASKS = frozenset({"StoryCheck"})
+# Tasks that wait out a temporary refusal (overloaded, HTTP 503, or too many requests a minute,
+# HTTP 429): the first model is asked once more before moving on, and when every model failed, the
+# temporarily refusing ones get a last round. A spent daily quota is never asked again.
+# StoryCheck: the two models label the same image copies differently (2026-12-18: Gemini called
+# 5-6 of 8 the same story, gpt-oss-120b 0-2), so the answer should depend less on who is busy.
+# ClaimAssessment and ReportText: without an answer the text stays unjudged and the report is the
+# fixed template (owner's decision, 2026-12-18, after a run in which no model answered).
+BUSY_RETRY_TASKS = frozenset({"StoryCheck", "ClaimAssessment", "ReportText"})
 BUSY_RETRY_DELAY_S = 5.0
+LAST_ROUND_DELAY_S = 15.0
+TEMPORARY_FAILURES = frozenset({"busy", "rate_limit"})
 
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", flags=re.DOTALL | re.IGNORECASE)
 
@@ -337,21 +347,19 @@ class LLMRouter:
             return (
                 self._gemini_backend(s.vision_model)
                 + self._cloudflare_backend(s.cloudflare_light_model)
+                + (self._gemini_backend(s.court_model) if s.court_model != s.vision_model else [])
                 + self._openrouter_backend(s.openrouter_vision_models)
             )
         gemini = self._gemini_backend(s.reasoning_model)
-        last = self._openrouter_backend(s.openrouter_text_models)
+        reserve = self._gemini_backend(s.court_model) if s.court_model != s.reasoning_model else []
+        reserve += self._openrouter_backend(s.openrouter_text_models)
         reasoning = self._cloudflare_backend(s.cloudflare_reasoning_model)
         if tier == "light":
             light = self._cloudflare_backend(s.cloudflare_light_model, CLOUDFLARE_LIGHT_TIMEOUT_SECONDS)
-            return gemini + reasoning + light + last
+            return gemini + reasoning + light + reserve
         if tier == "reasoning":
-            return reasoning + gemini + last
-        chain = gemini + reasoning + last
-        if tier == "court" and s.court_model != s.reasoning_model:
-            # If the stronger model is rate-limited, the call still runs on the usual chain.
-            chain = self._gemini_backend(s.court_model) + chain
-        return chain
+            return reasoning + gemini + reserve
+        return gemini + reasoning + reserve
 
     def chain_labels(self, *, vision: bool = False, tier: Tier = "default") -> list[str]:
         """The ``provider:model`` order of a call, for display."""
@@ -438,8 +446,10 @@ class LLMRouter:
 
         ``tier`` picks the order of the backends for text calls (see the module docstring).
         ``json_mode=True`` asks backends that support it for a JSON-only answer.
-        ``retry_busy=True`` asks the first backend a second time, after a short wait, when it is
-        overloaded (HTTP 503); other failures, such as a spent quota, move on at once.
+        ``retry_busy=True`` waits out temporary refusals (``TEMPORARY_FAILURES``): the first
+        backend is asked a second time after a short wait, and when every backend failed, those
+        that refused temporarily are asked once more. Other failures, such as a spent quota, move
+        on at once.
 
         Backends are tried in order. Any exception
         (API error, quota, rate limit, timeout, empty answer) is logged as a warning and the
@@ -458,6 +468,8 @@ class LLMRouter:
         if not chain:
             raise LLMUnavailableError("No LLM is configured: set GEMINI_API_KEY, the CLOUDFLARE_* pair or OPENROUTER_API_KEY")
         failures: list[str] = []
+        refused: list[Backend] = []  # temporarily, so worth a last round
+        in_last_round = False
         for position, (label, model) in enumerate(chain):
             try:
                 extra = self.json_mode_kwargs(label) if json_mode else {}
@@ -471,9 +483,17 @@ class LLMRouter:
                 return text
             except Exception as exc:
                 llm_usage.record_failure(label, exc)
-                retry_now = retry_busy and position == 0 and llm_usage.error_code(exc) == "busy"
-                if retry_now:
+                temporary = retry_busy and llm_usage.error_code(exc) in TEMPORARY_FAILURES
+                wait_s = 0.0
+                if temporary and position == 0:
                     chain.insert(1, chain[0])  # the loop reaches it next
+                    wait_s = BUSY_RETRY_DELAY_S
+                elif temporary and not in_last_round:
+                    refused.append(chain[position])
+                if refused and not in_last_round and position + 1 == len(chain):
+                    chain += refused
+                    in_last_round = True
+                    wait_s = LAST_ROUND_DELAY_S
                 next_label = chain[position + 1][0] if position + 1 < len(chain) else "nothing"
                 logger.warning(
                     "Model %s failed (%s: %s); trying %s",
@@ -483,8 +503,8 @@ class LLMRouter:
                     next_label,
                 )
                 failures.append(f"{label}: {type(exc).__name__}: {str(exc)[:300]}")
-                if retry_now:
-                    time.sleep(BUSY_RETRY_DELAY_S)
+                if wait_s:
+                    time.sleep(wait_s)
 
         raise LLMUnavailableError("All LLM backends failed: " + " | ".join(failures))
 

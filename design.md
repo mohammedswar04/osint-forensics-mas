@@ -107,7 +107,9 @@ Skipped agents get a report `{"status": "skipped", "reason_ar": ...}`. The decis
 
 - OSINT sets `is_recycled` only for time-sensitive posts, and labels each pHash-confirmed earlier
   copy `same_story` / `different_story` / `unknown` with one LLM call. The same image used for a
-  different person or event is strong evidence; an older copy of the same story is not.
+  different person or event is strong evidence; a copy of the same story up to 7 days older is the
+  same event (`same_event_copy_date`), and an even older one counts as recycled.
+  For a post about a past event, same-story copies on two sites support it (`_past_story_copies`).
 - The decision applies `false_positive_harm`: with high harm a guilty verdict needs a strong
   item. The report writer answers `key_questions_ar`.
 
@@ -161,7 +163,8 @@ reason. Manual links (Google Lens, Yandex, TinEye, Bing) are built in
 
 ### 2.2.4 AI-generation estimate and calibration (`agents/forensics_agent.py`)
 
-`ai_probability` is the ViT score; without ViT it is the vision model's estimate; without both
+`ai_probability` is the ViT score, shown as a score against its calibrated threshold and never as a
+probability (most real calibration photos score above 0.5; `ai_score_reading` in `core/evidence.py`); without ViT it is the vision model's estimate; without both
 it is `null` (no estimate, which is not "real"). The earlier fixed blend (0.75·ViT +
 0.25·spectral) was removed because its weights were never fitted. `load_calibration()` reads
 `evaluation/calibration.json` only when its `model` equals `AI_DETECTOR_MODEL`; the report then
@@ -400,15 +403,20 @@ replaced by stored real pipeline runs after Phase 5.
 
 ```
 invoke_with_fallback(prompt, image_path=None, tier="default")
-   ├─ default    ─► Gemini flash-lite ─► Cloudflare gpt-oss-120b ─► OpenRouter
-   ├─ court      ─► Gemini flash (COURT_MODEL) ─► then the default chain
-   ├─ reasoning  ─► Cloudflare gpt-oss-120b ─► Gemini flash-lite ─► OpenRouter
-   ├─ light      ─► Gemini flash-lite ─► Cloudflare gpt-oss-120b ─► Cloudflare Gemma 4 26B (45 s timeout) ─► OpenRouter
-   └─ image_path ─► Gemini flash-lite ─► Cloudflare Gemma 4 26B ─► OpenRouter vision models
+   ├─ default    ─► Gemini flash-lite ─► Cloudflare gpt-oss-120b ─► reserve
+   ├─ reasoning  ─► Cloudflare gpt-oss-120b ─► Gemini flash-lite ─► reserve
+   ├─ light      ─► Gemini flash-lite ─► Cloudflare gpt-oss-120b ─► Cloudflare Gemma 4 26B (45 s timeout) ─► reserve
+   └─ image_path ─► Gemini flash-lite ─► Cloudflare Gemma 4 26B ─► reserve
 ```
 
-When Gemini is overloaded (HTTP 503), the story check of image copies asks it once more after 5 s
-before falling back (`BUSY_RETRY_TASKS`).
+The reserve is Gemini flash (`COURT_MODEL`, 20 requests a day), then OpenRouter (50 a day). Both
+quotas are too small for regular work, so no task starts there (owner's decision, 2026-12-18; until
+then Gemini flash wrote the reports).
+
+The story check of image copies, the judging of a statement and the report (`BUSY_RETRY_TASKS`)
+wait out a temporary refusal (HTTP 503, or 429 for too many requests a minute): the first model is
+asked again after 5 s, and when every model failed, those that refused temporarily get one last
+round after 15 s. A spent daily quota is not asked again.
 
 `TASK_TIERS` in `config.py` maps each task (its Pydantic answer model) to a tier; added
 2026-12-18 at the owner's request, so that the tasks use separate free quotas:
@@ -416,10 +424,9 @@ before falling back (`BUSY_RETRY_TASKS`).
 | Task | Answer model | Tier |
 |---|---|---|
 | Situation analysis, AI-image estimate | `CaseContext`, `VLMAIAssessment` | vision |
-| Claim extraction | `ClaimExtraction` | default |
-| Search plan, same-story checks | `SearchPlan`, `StoryMatches`, `StoryCheck` | light |
+| Claim extraction, Arabic report | `ClaimExtraction`, `ReportText` | default |
+| Search plan, same-story checks, foreign fact-check ratings | `SearchPlan`, `StoryMatches`, `StoryCheck`, `RatingReading` | light |
 | Judging a claim from its sources, red team | `ClaimAssessment`, `RedTeamOutput` | reasoning |
-| Arabic report | `ReportText` | court |
 
 The owner asked for DeepSeek V4.1 Flash as the reasoning model; Cloudflare's free plan refuses it
 (HTTP 403, checked 2026-12-18), so `gpt-oss-120b` takes its place (`CLOUDFLARE_REASONING_MODEL`).

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import re
 from datetime import datetime, timezone
 from functools import lru_cache
 from io import BytesIO
@@ -24,6 +25,7 @@ from urllib.parse import quote
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from PIL import Image, ImageOps
 
+from core.evidence import ai_score_reading, ai_score_text_ar
 from core.state import VERDICT_DISPLAY_AR, InvestigationState, Verdict
 
 logger = logging.getLogger(__name__)
@@ -121,6 +123,10 @@ def _font_sources(embed: bool) -> Dict[str, Optional[str]]:
 # View-model ------------------------------------------------------------------------------
 
 
+# Runs stored before 2026-12-18 call the classifier score a probability in their summary.
+_OLD_AI_SENTENCE = re.compile(r"^احتمال التوليد بالذكاء الاصطناعي المقدّر: \d+% \(تقدير احتمالي\)\.")
+
+
 def _forensics_context(report: Mapping[str, Any]) -> Dict[str, Any]:
     spectral = _as_dict(report.get("spectral")) or _as_dict(report.get("fft"))
     detection = _as_dict(report.get("ai_detection"))
@@ -130,6 +136,9 @@ def _forensics_context(report: Mapping[str, Any]) -> Dict[str, Any]:
     exif = _as_dict(report.get("exif"))
 
     ai_probability = report.get("ai_probability", classifier.get("ai_probability"))
+
+    scored = {**report, "ai_probability": ai_probability}
+    summary = str(report.get("summary") or report.get("summary_ar") or "")
 
     exif_rows: List[Dict[str, str]] = []
     for anomaly in exif.get("anomalies") or []:
@@ -156,7 +165,12 @@ def _forensics_context(report: Mapping[str, Any]) -> Dict[str, Any]:
         "status": report.get("status", "missing"),
         "reason": report.get("reason"),
         "skip_reason": report.get("reason_ar") if report.get("status") == "skipped" else None,
-        "ai_probability_pct": _pct(ai_probability),
+        "ai_score_pct": _pct(ai_probability),
+        "ai_reading": ai_score_reading(scored),
+        # A generator signature is a sign whatever the classifier says.
+        "ai_sign": ai_score_reading(scored) == "above"
+        or bool(provenance.get("ai_generator_signatures") or provenance.get("digital_source_type")),
+        "ai_threshold_pct": _pct(_as_dict(detection.get("calibration")).get("threshold")),
         "method": detection.get("method") or classifier.get("model"),
         "vit_available": detection.get("vit_available"),
         "calibration_note": _as_dict(detection.get("calibration")).get("note_ar"),
@@ -166,7 +180,7 @@ def _forensics_context(report: Mapping[str, Any]) -> Dict[str, Any]:
         "c2pa_note": provenance.get("c2pa_note_ar") or legacy_c2pa.get("interpretation_ar"),
         "signatures": list(provenance.get("ai_generator_signatures") or []),
         "exif_rows": exif_rows,
-        "summary": report.get("summary") or report.get("summary_ar"),
+        "summary": _OLD_AI_SENTENCE.sub(lambda _: ai_score_text_ar(scored), summary),
         "limitations": report.get("limitations_ar"),
     }
 
@@ -235,7 +249,7 @@ def _osint_context(report: Mapping[str, Any]) -> Dict[str, Any]:
     if recycled is True:
         label = "نعم، صورة معاد تدويرها"
     elif recycled is False:
-        label = "لا يسبق الحدث"
+        label = "من الحدث نفسه، قبل أيام قليلة" if report.get("same_event_earlier") else "لا يسبق الحدث"
     else:
         label = "غير معروف"
     return {

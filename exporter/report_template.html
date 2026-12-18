@@ -326,8 +326,10 @@ ul.plain li { margin-bottom: 2pt; }
 
 <table class="figures">
   <tr>
-    <td><div class="fig-value">{{ forensics.ai_probability_pct if forensics.ai_probability_pct is not none else "—" }}{% if forensics.ai_probability_pct is not none %}%{% endif %}</div>
-        <div class="fig-label">احتمال التوليد بالذكاء الاصطناعي (تقدير احتمالي)</div></td>
+    <td>{% if forensics.ai_reading in ("above", "below") %}<div class="fig-value">{{ "توجد علامة توليد" if forensics.ai_sign else "لا علامة توليد" }}</div>
+        <div class="fig-label">درجة المصنّف <span class="ltr">{{ forensics.ai_score_pct }}%</span>، وتُعدّ علامة من <span class="ltr">{{ forensics.ai_threshold_pct }}%</span> (ليست احتمالاً)</div>
+        {% else %}<div class="fig-value">{% if forensics.ai_score_pct is not none %}{{ forensics.ai_score_pct }}%{% else %}—{% endif %}</div>
+        <div class="fig-label">درجة مصنّف الصور المولّدة (غير معايَرة، وليست احتمالاً)</div>{% endif %}</td>
     <td><div class="fig-value">{{ comparison.status_ar or "—" }}</div>
         <div class="fig-label">المقارنة مع النسخة الأقدم</div></td>
     <td><div class="fig-value">{{ "نعم" if forensics.c2pa_present else "لا" }}</div>
@@ -482,6 +484,6 @@ ul.plain li { margin-bottom: 2pt; }
 <ul class="plain small muted">{% for item in errors %}<li><span class="ltr">{{ item }}</span></li>{% endfor %}</ul>
 {% endif %}
 
-<p class="small muted" style="margin-top: 14pt;">جميع الدرجات الجنائية في هذا التقرير تقديرات احتمالية وليست أحكاماً قاطعة. صدر هذا التقرير آلياً عن منظومة متعددة الوكلاء، ويُستحسن مراجعته من محقق بشري قبل النشر.</p>
+<p class="small muted" style="margin-top: 14pt;">جميع الدرجات الجنائية في هذا التقرير تقديرات وليست احتمالات ولا أحكاماً قاطعة. صدر هذا التقرير آلياً عن منظومة متعددة الوكلاء، ويُستحسن مراجعته من محقق بشري قبل النشر.</p>
 </body>
 </html>

@@ -54,7 +54,13 @@ VERDICT_VALUES: tuple[str, ...] = tuple(v.value for v in Verdict)
 # 13 = the edit finding needs two sites showing the same difference, another shot of the same
 #      scene is no longer a copy, reverse search of uploads with consent (2026-12-18).
 # 14 = a source about another event or claim no longer refutes a statement (2026-12-18).
-PIPELINE_VERSION = "14"
+# 15 = a photo published with the same story up to 7 days earlier is from the same event, not
+#      recycled (2026-12-18).
+# 16 = a fact-check rating in another language is translated; an unreadable one no longer
+#      counts as "false" (2026-12-18).
+# 17 = for a post about a past event, dated copies with the same story on two sites support it
+#      (2026-12-18).
+PIPELINE_VERSION = "17"
 
 
 class FinalVerdict(TypedDict):

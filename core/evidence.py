@@ -8,8 +8,10 @@ together and record the change there.
 
 from __future__ import annotations
 
+import re
 from datetime import date
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Dict, List, Literal, Mapping, Optional, Tuple
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
 
@@ -37,6 +39,7 @@ RULES: Dict[str, Tuple[Strength, Tuple[Stance, Stance, Stance, Stance, Stance]]]
     "factcheck_match_context": ("strong", ("0", "0", "-", "-", "0")),
     "factcheck_match_false": ("strong", ("0", "0", "0", "0", "0")),
     "factcheck_match_true": ("strong", ("0", "0", "-", "-", "0")),
+    "factcheck_match_unclear": ("weak", ("0", "0", "0", "0", "0")),
     "earlier_copy_predates_event": ("strong", ("-", "+", "0", "0", "0")),
     "earlier_copy_different_story": ("strong", ("-", "+", "0", "0", "0")),
     "earlier_copy_consistent": ("moderate", ("+", "-", "0", "0", "0")),
@@ -79,6 +82,10 @@ GROUNDING: Dict[str, Tuple[str, ...]] = {
 
 # A copy published this many days or fewer before the post counts as the same news cycle.
 DIFFERENT_STORY_TOLERANCE_DAYS = 1
+# A report of a past event: sites that must have published the photo with the same story, and how
+# many days before the event the oldest copy may be dated (as SAME_EVENT_WINDOW_DAYS in OSINT).
+PAST_STORY_MIN_SITES = 2
+PAST_STORY_EARLY_DAYS = 7
 
 
 def _parse_iso(value: Any) -> Optional[date]:
@@ -132,25 +139,53 @@ def make_item(
 
 # Rating text of a published fact-check -> item kind -------------------------------------
 
-_RATING_KEYWORDS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
-    ("factcheck_match_ai", (" ai ", "ai-generated", "ذكاء", "مولد", "مولّد", "generated", "synthetic", "deepfake")),
-    ("factcheck_match_altered", ("altered", "manipulated", "edited", "doctored", "photoshop", "معدل", "معدّل", "مفبرك", "مركب", "مدمج")),
-    ("factcheck_match_context", ("context", "misleading", "old ", "مضلل", "قديم", "سياق", "miscaptioned")),
-    ("factcheck_match_false", ("false", "fake", "incorrect", "not true", "غير صحيح", "زائف", "كاذب", "خاطئ", "pants on fire")),
-    ("factcheck_match_true", ("true", "correct", "accurate", "صحيح", "حقيقي")),
+# Arabic words match anywhere in a word (prefixes such as ال); Latin ones from a word's start.
+_RATING_KEYWORDS: Tuple[Tuple[str, "re.Pattern[str]"], ...] = tuple(
+    (kind, re.compile(pattern))
+    for kind, pattern in (
+        ("factcheck_match_ai", r"\b(ai|ai-generated|generated|synthetic|deepfake)\b|ذكاء|مولد|مولّد"),
+        ("factcheck_match_altered", r"\b(altered|manipulated|edited|doctored|photoshop)|معدل|معدّل|مفبرك|مركب|مدمج"),
+        ("factcheck_match_context", r"\b(missing context|out of context|false context|context|misleading|old|miscaptioned)\b|مضلل|قديم|سياق"),
+        ("factcheck_match_false", r"\b(false|fake|pants on fire)\b|زائف|كاذب|خاطئ"),
+        ("factcheck_match_true", r"\b(true|correct|accurate)\b|صحيح|حقيقي"),
+    )
 )
+_DENIED_TRUE = re.compile(
+    r"\b(untrue|incorrect|inaccurate)\b|\bnot (entirely |completely |quite )?(true|correct|accurate)\b"
+    r"|(غير|ليس|ليست)\s+(صحيح|دقيق|حقيقي)"
+)
+_PARTLY_TRUE = re.compile(
+    r"\b(half|partly|partially)[ -](true|correct|accurate)\b|\b(mixture|mixed|unproven|unverified)\b|صحيح\S*\s+جزئي|نصف"
+)
+_DENIAL = re.compile(r"\b(not|no|never|isn't|un(altered|edited|doctored|manipulated))\b|(^|\s)(غير|ليس|ليست|لا|لم)\s")
+# How a false picture is false; only these can be read from a review's title.
+_HOW_FALSE = {"factcheck_match_ai", "factcheck_match_altered", "factcheck_match_context"}
+UNCLEAR_RATING = "factcheck_match_unclear"
+
+
+def _rating_words(text: str) -> Optional[str]:
+    lowered = text.lower()
+    if _DENIED_TRUE.search(lowered):
+        return "factcheck_match_false"
+    if _PARTLY_TRUE.search(lowered):
+        return UNCLEAR_RATING
+    if _DENIAL.search(lowered):
+        return None  # "not altered": the word found would say the opposite
+    return next((kind for kind, words in _RATING_KEYWORDS if words.search(lowered)), None)
+
+
+def known_rating_kind(rating: str, title: str = "") -> Optional[str]:
+    """Item kind of a fact-check's rating by fixed English and Arabic words; ``None`` if unknown."""
+    kind = _rating_words(rating)
+    if kind == "factcheck_match_false":
+        how = _rating_words(title)  # a bare "false": the title may say how (AI, edited, old)
+        return how if how in _HOW_FALSE else kind
+    return kind
 
 
 def rating_kind(rating: str, title: str = "") -> str:
-    """Map a fact-check's rating (then its title) to an item kind; unknown wording -> 'false'."""
-    for text in (rating, title):
-        padded = f" {text.lower()} "
-        for kind, words in _RATING_KEYWORDS:
-            if any(word in padded for word in words):
-                if kind == "factcheck_match_false" and text == rating and title:
-                    break  # a bare "false" rating: the title may say how (AI, edited, old)
-                return kind
-    return "factcheck_match_false"
+    """As :func:`known_rating_kind`; a rating that cannot be read counts neither for nor against."""
+    return known_rating_kind(rating, title) or UNCLEAR_RATING
 
 
 # Extraction from agent reports ----------------------------------------------------------
@@ -207,19 +242,51 @@ def _story_items(report: Dict[str, Any]) -> List[EvidenceItem]:
     return items
 
 
+def _past_story_copies(report: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """Dated copies showing that the photo of a post about a past event belongs to its story.
+
+    Empty unless at least two sites published it with the same story by the post's date, no copy
+    tells another story and none is clearly older than the event.
+    """
+    if report.get("time_sensitive") is not False:
+        return []
+    matches = report.get("confirmed_matches") or []
+    if any(m.get("story") == "different_story" for m in matches):
+        return []
+    dated = [(d, m) for m in matches if (d := _parse_iso(m.get("earliest_date")))]
+    event, posted = _parse_iso(report.get("claimed_event_date")), _parse_iso(report.get("reference_date"))
+    if event and any((event - d).days > PAST_STORY_EARLY_DAYS for d, _ in dated):
+        return []
+    copies = [m for d, m in sorted(dated, key=lambda pair: pair[0]) if m.get("story") == "same_story" and (posted is None or d <= posted)]
+    sites = {(urlparse(str(m.get("page_url") or "")).hostname or "").removeprefix("www.") for m in copies} - {""}
+    return copies if len(sites) >= PAST_STORY_MIN_SITES else []
+
+
 def _osint_items(report: Dict[str, Any]) -> List[EvidenceItem]:
     if report.get("mode") == "text":
         return _story_items(report)
     items: List[EvidenceItem] = []
     for match in report.get("factcheck_image_matches") or []:
-        kind = rating_kind(str(match.get("rating") or ""), str(match.get("title") or ""))
+        kind = str(match.get("rating_kind") or "")
+        if kind not in RULES:
+            kind = rating_kind(str(match.get("rating") or ""), str(match.get("title") or ""))
+        # "True" or "false" speaks only for the claim that was reviewed; how the photo was made
+        # (AI, edited) holds whatever the claim.
+        other_claim = match.get("same_claim") is False
+        if other_claim and kind in {"factcheck_match_true", "factcheck_match_false"}:
+            kind = UNCLEAR_RATING
+        meaning = f" (أي: {match['rating_ar']})" if match.get("rating_ar") else ""
+        unclear = " هذا التصنيف لا يحسم صحة الصورة، فلم يُحسب مع الخبر ولا ضده." if kind == UNCLEAR_RATING else ""
+        if unclear and other_claim:
+            unclear = " لكن التحقيق عن ادعاء آخر غير ادعاء المنشور، فلم يُحسب مع الخبر ولا ضده."
         items.append(
             make_item(
                 kind,
                 "osint",
-                f"الصورة تطابق صورة دققها {match.get('publisher') or 'مدقق حقائق'} وصنّفها «{match.get('rating') or 'غير محدد'}».",
+                f"الصورة تطابق صورة دققها {match.get('publisher') or 'مدقق حقائق'} وصنّفها "
+                f"«{match.get('rating') or 'غير محدد'}»{meaning}.{unclear}",
                 urls=[match.get("review_url", "")],
-                same_story=match.get("story") == "same_story",
+                same_story=match.get("story") == "same_story" and not other_claim,
             )
         )
     matches = report.get("confirmed_matches") or []
@@ -300,12 +367,29 @@ def _osint_items(report: Dict[str, Any]) -> List[EvidenceItem]:
             )
         )
     elif report.get("is_recycled") is False and any(m.get("story") == "same_story" for m in matches):
+        if report.get("same_event_earlier"):
+            statement = (
+                f"الصورة منشورة منذ {report.get('earliest_date')} بالقصة نفسها، قبل التاريخ المزعوم "
+                f"{report.get('claimed_event_date')} بأيام قليلة، فهي من الحدث نفسه، وقد لا تُظهر آخر تطوراته."
+            )
+        else:
+            statement = f"نسخ سابقة للصورة تروي القصة نفسها، وأقدمها {report.get('earliest_date')} لا يسبق الحدث."
         items.append(
             make_item(
                 "earlier_copy_consistent",
                 "osint",
-                f"نسخ سابقة للصورة تروي القصة نفسها، وأقدمها {report.get('earliest_date')} لا يسبق الحدث.",
+                statement,
                 urls=report.get("original_urls") or [],
+            )
+        )
+    elif past := _past_story_copies(report):
+        items.append(
+            make_item(
+                "earlier_copy_consistent",
+                "osint",
+                f"الصورة منشورة بالقصة نفسها في {len(past)} نسخ مؤرّخة، أقدمها {past[0]['earliest_date']}، "
+                "ولم يُعثر على نسخة تروي قصة مختلفة.",
+                urls=[m.get("page_url", "") for m in past],
             )
         )
     return items
@@ -349,6 +433,38 @@ def _copy_comparison_items(comparison: Dict[str, Any]) -> List[EvidenceItem]:
     if status in {"no_difference", "overlay_only"} and dated:
         return [make_item("copy_unaltered", "osint", f"محتوى الصورة يطابق نسختها الأقدم {when} بعد المحاذاة.", urls=urls)]
     return []
+
+
+def ai_score_reading(report: Mapping[str, Any]) -> Optional[str]:
+    """How the AI-image score counts: ``above`` or ``below`` the calibrated threshold, or ``raw``.
+
+    The score is not a probability: most real calibration photos score above 0.5. Only a score
+    above the threshold is a sign of generation, so the pages show the score with this reading.
+    """
+    if report.get("ai_probability") is None:
+        return None
+    calibration = (report.get("ai_detection") or {}).get("calibration") or {}
+    above = calibration.get("above_threshold")
+    if not calibration.get("available") or above is None:
+        return "raw"
+    return "above" if above else "below"
+
+
+def ai_score_text_ar(report: Mapping[str, Any]) -> str:
+    """One Arabic sentence giving the score and what it means."""
+    reading = ai_score_reading(report)
+    if reading is None:
+        return "لا تتوفر درجة لمصنّف الصور المولّدة."
+    text = f"درجة مصنّف الصور المولّدة {float(report['ai_probability']):.0%}"
+    if reading == "raw":
+        return f"{text}، وهي درجة خام غير معايَرة وليست احتمالاً."
+    threshold = f"{float(report['ai_detection']['calibration']['threshold']):.0%}"
+    if reading == "above":
+        return f"{text}، وهي فوق العتبة المعايَرة ({threshold})، فتُعدّ علامة توليد لا دليلاً قاطعاً."
+    return (
+        f"{text}، وهي دون العتبة المعايَرة ({threshold})، فلا تُعدّ علامة توليد. الدرجة ليست احتمالاً، "
+        "وكونها دون العتبة لا يثبت أن الصورة حقيقية."
+    )
 
 
 def _forensics_items(report: Dict[str, Any]) -> List[EvidenceItem]:

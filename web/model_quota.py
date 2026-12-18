@@ -18,6 +18,7 @@ TASK_LABELS: Dict[str, Label] = {
     "SearchPlan": ("خطة البحث", "search plan"),
     "StoryMatches": ("مطابقة الأخبار", "same-story reports"),
     "StoryCheck": ("فحص تطابق القصة", "story check of image copies"),
+    "RatingReading": ("قراءة تصنيفات مدققي الحقائق", "reading fact-checkers' ratings"),
     "ClaimAssessment": ("تقييم الادعاءات", "claim judgement"),
     "RedTeamOutput": ("الفريق الأحمر", "red team"),
     "ReportText": ("كتابة التقرير", "report writing"),

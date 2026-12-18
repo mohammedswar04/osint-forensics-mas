@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from agents import failed_report, invoke_structured
 from config import PROJECT_ROOT
+from core.evidence import ai_score_text_ar
 from core.state import InvestigationState
 
 logger = logging.getLogger(__name__)
@@ -389,13 +390,8 @@ def _calibration_view(vit: Optional[float]) -> Dict[str, Any]:
     }
 
 
-def _summary_ar(ai_probability: Optional[float], provenance: Dict[str, Any]) -> str:
-    estimate = (
-        f"احتمال التوليد بالذكاء الاصطناعي المقدّر: {ai_probability:.0%} (تقدير احتمالي)."
-        if ai_probability is not None
-        else "لا يتوفر تقدير لاحتمال التوليد بالذكاء الاصطناعي."
-    )
-    parts = [estimate]
+def _summary_ar(score_text: str, provenance: Dict[str, Any]) -> str:
+    parts = [score_text]
     if provenance["ai_generator_signatures"]:
         parts.append("وُجدت في الملف تواقيع أدوات توليد: " + "، ".join(provenance["ai_generator_signatures"]) + ".")
     if provenance["digital_source_type"]:
@@ -453,12 +449,12 @@ def forensics_agent(state: InvestigationState) -> Dict[str, Any]:
             "exif": exif,
             "platform": platform,
             "confidence": confidence,
-            "summary": _summary_ar(ai_probability, provenance),
             "limitations_ar": (
-                "كل الدرجات احتمالية وغير حاسمة منفردة. التحليل الجنائي للبكسل لا يكشف إعادة استخدام صورة "
+                "كل الدرجات تقديرية وغير حاسمة منفردة. التحليل الجنائي للبكسل لا يكشف إعادة استخدام صورة "
                 "حقيقية في سياق مختلف، ومصنّف الصور قد يخطئ مع الصور شديدة الضغط أو المعالجة."
             ),
         }
+        report["summary"] = _summary_ar(ai_score_text_ar(report), provenance)
         evidence = [
             f"forensics: ai_probability={report['ai_probability']} via {method} "
             f"(calibrated threshold: {calibration.get('threshold', 'none')})",

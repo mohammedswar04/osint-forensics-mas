@@ -258,16 +258,19 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
 
 **Stage 3 — LLMRouter** (`config.py`)
 - `TASK_TIERS` in `config.py` gives each task its first model (owner's decision, 2026-12-18):
-  vision, claim extraction, search plan and same-story checks on Gemini
+  vision, claim extraction, search plan, same-story checks and the report on Gemini
   `gemini-3.5-flash-lite`; claim judgement and the red team on Cloudflare
-  `gpt-oss-120b`; the report on `COURT_MODEL` (`gemini-3.5-flash`). Each falls back to the
-  other providers, OpenRouter last. Temperature is 0 by default.
+  `gpt-oss-120b`. Each falls back to the other of these two, then to the reserve: `COURT_MODEL`
+  (`gemini-3.5-flash`, 20 requests a day; it wrote the reports until later that day), then
+  OpenRouter (50 a day). The owner wants no task to start on these small quotas.
+  Temperature is 0 by default.
 - The search plan and same-story checks moved from Cloudflare Gemma 4 26B to Gemini later on
   2026-12-18 (owner's decision): Gemma took 25-90 s a call and was about half of a 4-minute OSINT
   step. It is now their fallback after `gpt-oss-120b`, with a 45 s timeout; for vision it keeps 90 s.
-- The story check of image copies (`StoryCheck`) asks Gemini a second time after 5 s when it is
-  overloaded (HTTP 503; owner's decision, same day), because `gpt-oss-120b` labels the same copies
-  differently. Other failures, such as a spent quota, go to the next model at once.
+- The story check of image copies, the judging of a statement and the report (`BUSY_RETRY_TASKS`;
+  owner's decisions, same day) wait out a temporary refusal (HTTP 503, or 429 for too many requests
+  a minute): the first model is asked again after 5 s, and when every model failed, those that
+  refused temporarily are asked once more after 15 s. A spent daily quota is never asked again.
 - Web searches try the engines that answer first (same day): Yahoo for text, Bing for news and
   images; DuckDuckGo, Brave and Mojeek refuse the codespace and are fallbacks.
 - The owner wanted DeepSeek V4.1 Flash for the reasoning tasks; Cloudflare's free plan refuses
@@ -343,8 +346,9 @@ be parsed with regex. The free OpenRouter models are weaker at this, so validate
 retry once with the validation error before marking the call failed.
 
 **Weak evidence is labeled weak.** Missing EXIF and a mid-range ViT score are not proof of anything. Reports state confidence and what
-the evidence cannot show. Forensic scores are probabilities, and the Arabic report must
-say so. The AI-generation estimate comes from one source (the ViT score, else the vision
+the evidence cannot show. Forensic scores are estimates, and the Arabic report must
+say so. The ViT score is shown as a score against its threshold, never as a probability of AI
+generation: 29 of the 40 real calibration photos score 62% or more (owner's report, 2026-12-18). The AI-generation estimate comes from one source (the ViT score, else the vision
 model); never blend scores with hand-picked weights. The ViT score counts as more than weak
 only above the threshold in `evaluation/calibration.json` for the same model.
 
@@ -353,7 +357,8 @@ image search, and the Wayback CDX API indexes URLs, not image content. So the ag
 searches with keywords from the claim and from the VLM's description, collects candidate
 pages and their images, confirms a match by comparing pHash with the input image, and
 then asks Wayback for the earliest capture of the matching URL. Set `is_recycled=True`
-only when a confirmed match predates the claimed event. No confirmed match means
+only when a confirmed match predates the claimed event; an earliest copy with the same story up
+to 7 days older is the same event, not recycled (owner's decision, 2026-12-18, PIPELINE_VERSION 15). No confirmed match means
 "unknown", never "not recycled". Likewise a copy telling another story is strong evidence
 only when it is dated before the post; an undated copy is weak and a later copy is no
 evidence (someone else reused the photo). Fact Check Tools image search and Serper Lens need a public

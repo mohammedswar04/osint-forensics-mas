@@ -360,7 +360,7 @@ def red_team_agent(state: InvestigationState) -> Dict[str, Any]:
             + wrap_untrusted("other_items", "\n".join(_item_line(i) for i in others) or "(none)", 4000)
         )
         try:
-            output = invoke_structured(prompt, RedTeamOutput, tier="court")
+            output = invoke_structured(prompt, RedTeamOutput)
             target_ids = {i.item_id for i in targets}
             challenges = [
                 {**c.model_dump(), "kind": next(i.kind for i in targets if i.item_id == c.item_id)}
@@ -436,7 +436,7 @@ def template_report(decision: Dict[str, Any], items: List[EvidenceItem], challen
     lines += [
         "",
         "### حدود التحليل",
-        "الدرجات الجنائية احتمالية، وغياب الدليل لا يثبت الصحة. الحكم محسوب بقواعد ثابتة من مصفوفة الأدلة أعلاه.",
+        "الدرجات الجنائية تقديرية، وغياب الدليل لا يثبت الصحة. الحكم محسوب بقواعد ثابتة من مصفوفة الأدلة أعلاه.",
     ]
     if decision.get("failed_agents"):
         lines.append("تعذّر تشغيل بعض الفحوص (" + "، ".join(decision["failed_agents"]) + ")، فالأدلة ناقصة.")
@@ -535,10 +535,10 @@ def report_agent(state: InvestigationState, *, persist_to_cache: bool = True) ->
             "order: is the text true, is the image AI-generated or edited, does the image belong to this post), كيف حُسبت "
             "نسبة الخطورة (the axes, weights and scores above, unchanged), تحليل الموقف (answer each key question of the case "
             "context), الأدلة (each item with its id and strength, saying what it can and cannot show), اعتراضات "
-            "الفريق الأحمر, حدود التحليل, التوصية. Say that forensic scores are probabilities. Cite only facts present above."
+            "الفريق الأحمر, حدود التحليل, التوصية. Say that forensic scores are estimates, not probabilities. Cite only facts present above."
         )
         try:
-            text = invoke_structured(prompt, ReportText, tier="court").detailed_arabic_report
+            text = invoke_structured(prompt, ReportText).detailed_arabic_report
             if report_consistent(text, final["category"]):
                 final["detailed_arabic_report"] = text.strip()
                 updates["evidence_log"] = ["report: written by the language model"]

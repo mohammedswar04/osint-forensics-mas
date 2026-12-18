@@ -24,9 +24,10 @@ moderate = 2, weak = 1.
 | `factcheck_match_context` | ... rating it misleading / old / out of context | strong | -¹ | +¹ | - | - |
 | `factcheck_match_false` | ... rating it false without saying how | strong | -¹ | 0 | 0 | 0 |
 | `factcheck_match_true` | ... rating it true / correct | strong | +¹ | -¹ | - | - |
-| `earlier_copy_predates_event` | Confirmed copy older than the claimed event (time-sensitive post) | strong²/moderate | - | + | 0 | 0 |
+| `factcheck_match_unclear` | ... with a rating that is mixed, unproven or cannot be read (amendment 14) | weak | 0 | 0 | 0 | 0 |
+| `earlier_copy_predates_event` | Confirmed copy older than the claimed event (time-sensitive post), unless amendment 13 applies | strong²/moderate | - | + | 0 | 0 |
 | `earlier_copy_different_story` | Confirmed copy published for a different person, place or event, dated more than a day before the claimed event (else the post date); an undated copy gives the weak form, a later copy gives no item | strong/weak³ | - | + | 0 | 0 |
-| `earlier_copy_consistent` | Confirmed copy telling the same story, not older than the event | moderate | + | - | 0 | 0 |
+| `earlier_copy_consistent` | Confirmed copy telling the same story, not older than the event, or up to 7 days older (amendment 13); for a post about a past event, see amendment 15 | moderate | + | - | 0 | 0 |
 | `visible_date_before_event` | A date read in the image is more than a day before the claimed event | moderate | - | + | 0 | 0 |
 | `generator_signature` | C2PA / IPTC `trainedAlgorithmicMedia` / generator parameters in the file | strong | - | - | 0 | + |
 | `ai_score_above_threshold` | ViT score at or above the calibrated threshold (`evaluation/calibration.json`) | moderate | - | - | 0 | + |
@@ -291,3 +292,51 @@ Every change is listed with its date and whether any benchmark result had been s
       (b) Statements are judged as of the event's date (the post's own date when it states none);
       a difference of a day or two, or a date within an event lasting days, is no contradiction.
       (c) The form's date and place are context, not statements. (PIPELINE_VERSION 14.)
+  13. **An event can last days (2026-12-18, owner's request, benchmark results not seen).** The
+      Ever Given was stuck for six days, yet a true post of its last day with a photo published on
+      its first gave `earlier_copy_predates_event`, strong. Now, when the earliest dated copy is
+      labelled `same_story` and is 2 to 7 days older than the claimed date, the photo comes from
+      the same event: `earlier_copy_consistent` (moderate) instead, with a note that it may not
+      show the latest developments. Seven days matches the news-coverage window. Unchanged: an
+      earliest copy of unknown story, one older than 7 days, and any copy with a different story
+      dated more than a day before (which cancels this rule).
+      Cost: a photo of a similar event within the same week is excused if the model labels it
+      `same_story`; photos of events longer than a week still count against the post.
+      The text check (`story_earlier`) is not changed.
+      Fixed with it: when the search plan has no event date (the facts-only text may omit the one
+      typed in the form), the date from the situation analysis is used; before, no date rule ran.
+      Live check, Ever Given post dated 29 March 2021 (not a benchmark case): in two runs the rule
+      was not reached (date lost; a fact-check match stopped the reverse search) and the verdict was
+      Inconclusive; in the third the earliest copy was of 24 March and the verdict Authentic, where
+      the old rule gives Out-of-Context on the same reports. (PIPELINE_VERSION 15.)
+  14. **An unread rating is not "false" (2026-12-18, owner's request, benchmark results not seen).**
+      A Russian fact-check rating the Ever Given photo "mostly true" gave `factcheck_match_false`,
+      strong, because every rating outside the English and Arabic word list counted as false.
+      The list also read denials backwards ("untrue", "inaccurate", "غير حقيقي" as true,
+      "unaltered" as altered), and a "False" whose title held the word "true" as true. Now:
+      (a) Fixed words still decide plain English and Arabic ratings, with denials handled; a title
+      may only say how a false rating is false (AI, edited, context), never turn it true.
+      (b) Any other rating is translated by one model call that labels its meaning; the item's
+      strength and stance still come from the table.
+      (c) Mixed, unproven or unreadable ratings give `factcheck_match_unclear`: weak, neutral.
+      (d) The same call says whether the review is about the post's own claim. The Russian review
+      above was of another claim about the ship, so read correctly it would have supported the post
+      unfairly. A true/false rating of another claim gives `factcheck_match_unclear`; an AI, edited
+      or context rating keeps its item, without the same-story stance.
+      With no readable rating of the post's claim the reverse image search still runs.
+      (PIPELINE_VERSION 16.)
+  15. **Copies also count for a post about a past event (2026-12-18, owner's request, benchmark
+      results not seen).** The copies' dates were used only for time-sensitive posts, a label the
+      model gives. The same Ever Given post was labelled time-sensitive in one run (Authentic) and
+      not in two others (Inconclusive, with 10 and 8 copies of which none told another story). Now a
+      post that is not time-sensitive gets `earlier_copy_consistent` (moderate) when the photo was
+      published with the same story, by the post's date, on at least two sites; no copy, dated or
+      not, tells a different story; and no dated copy is more than 7 days older than the event.
+      Otherwise nothing changes: still no item against the post for its photo's age.
+      Cost: a false story repeated by two sites with the same photo supports it on question 3;
+      the text check is what refutes such a story.
+      Check: recomputed from their saved reports, the two Inconclusive runs become Authentic, and no
+      stored case of an edited photo changes because of this rule. Two fresh live runs were labelled
+      time-sensitive, so amendment 13 applied, not this one: dated 29 March Inconclusive (Reuters
+      reports traffic resumed that evening, which refuted "closed for days"), dated 28 March
+      Authentic, with the text left unjudged because no model answered (busy, rate-limited or out of quota). (PIPELINE_VERSION 17.)
