@@ -515,10 +515,11 @@ def _search_with_temporary_link(image_path: Path) -> Tuple[List[Dict[str, Any]],
     """
     try:
         url = temp_share.open_temporary_link(image_path)
+        opened = time.monotonic()
     except Exception as exc:
         reason = str(exc) if isinstance(exc, temp_share.TemporaryShareError) else type(exc).__name__
         return [], {"status": "failed", "reason_ar": f"تعذّر نشر الصورة مؤقتاً للبحث العكسي: {reason}"}
-    shared = {"temporary_link": True, "link_lifetime_s": temp_share.LIFETIME_S, "_temporary_url": url}
+    shared = {"temporary_link": True, "link_lifetime_s": temp_share.LIFETIME_S, "_temporary_url": url, "_opened": opened}
     try:
         results = reverse_image_search(url)
     except Exception as exc:
@@ -527,10 +528,15 @@ def _search_with_temporary_link(image_path: Path) -> Tuple[List[Dict[str, Any]],
 
 
 def _close_temporary_link(reverse_status: Dict[str, Any]) -> Dict[str, Any]:
-    """Drop the temporary address from the status and record whether the host has deleted the image."""
+    """Drop the temporary address from the status and record whether the host has deleted the image.
+
+    Waits out what is left of the link's lifetime (usually nothing: the other steps take longer).
+    """
     status = dict(reverse_status)
-    url = status.pop("_temporary_url", None)
+    url, opened = status.pop("_temporary_url", None), status.pop("_opened", None)
     if url:
+        if opened is not None:
+            time.sleep(max(0.0, opened + temp_share.LIFETIME_S + 2.0 - time.monotonic()))
         status["link_removed"] = temp_share.is_gone(url)
     return status
 
@@ -1135,15 +1141,13 @@ def image_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
                 results.append(r)
     excluded = _excluded_urls(inv)
     results = [r for r in results if not r["url"] or factcheck_archive.normalize_url(r["url"]) not in excluded]
-    # By now the other searches have usually outlived the link's lifetime.
-    reverse_status = _close_temporary_link(reverse_status)
     successes = sum(int((parts.get(n) or {}).get("successes") or 0) for n in IMAGE_SEARCH_PARTS)
 
     if successes == 0:
         report = failed_report("osint", RuntimeError("all web searches failed"))
         report["mode"] = "image"
         report["source_url_first_capture"] = source_capture
-        report["reverse_search"] = reverse_status
+        report["reverse_search"] = _close_temporary_link(reverse_status)
         report["errors"] = errors[:10]
         return {"osint_report": report, "errors": [f"osint: {e}" for e in errors[:5]]}
 
@@ -1215,6 +1219,8 @@ def image_report(inv: InvestigationState, planned: Dict[str, Any], parts: Dict[s
         for r in results
         if r["url"]
     ][:25]
+    # Checked last: matching and dating the copies usually outlives the link's 60 seconds.
+    reverse_status = _close_temporary_link(reverse_status)
     report: Dict[str, Any] = {
         "status": "completed",
         "mode": "image",

@@ -204,7 +204,8 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
   `is_recycled`. The earliest copy dated before the post (else an undated copy, never a later one) is
   aligned onto the post with ORB and compared region by region (`compare_with_copy` in
   `core/image_match.py`, replacing ELA): a content region that differs is `copy_region_altered`
-  (strong with a dated copy), text-only differences `copy_text_altered`, edge overlays (logos,
+  (strong when copies on two sites dated before the post agree, moderate with one; copies that
+  disagree give nothing), text-only differences `copy_text_altered`, edge overlays (logos,
   caption bars) nothing. The UI frames the regions and slides between the post and the copy.
   No copy found means "unknown", never "not edited". It runs as a LangGraph subgraph (`agents/osint_graph.py`) inside the one OSINT
   node: one shared search plan, then Arabic search, English search, GDELT, image text and
@@ -424,6 +425,14 @@ Known facts and limits:
   a crop, and the comparison refused it (`too_different`). No run produced a false accusation,
   and no edited post was caught end to end. The old ELA flagged none of the 10 (0/5 edits after
   recompression), so ELA was not restored. Weak point: finding the copy, not comparing it.
+- Same ten posts with the consented reverse search (2026-12-18, PIPELINE_VERSION 13): a confirmed
+  copy in 8 of 10 runs (2 of 12 before); 3 of 5 edited posts judged Digitally
+  Manipulated (the other two Inconclusive: Lens found no original) and no genuine photo called
+  edited. Before amendment 11 one genuine photo was, because its oldest copy was colour-graded.
+  Both cases tried on the codespace gave no false accusation. Open problems: the text agent
+  called the true Ever Given post a False Claim (it read a Snopes page about the ship getting
+  stuck *again* as refuting the 2021 event); ORB matched a Hajj photo to the edited canal image
+  through the spliced patch and gave it out-of-context evidence.
 
 - The owner's connection exits through a datacenter/VPN IP (Datacamp Limited, US): Groq and
   DuckDuckGo block it, and Wikimedia sometimes returns 429.

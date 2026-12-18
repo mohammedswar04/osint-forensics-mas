@@ -92,10 +92,13 @@ def test_consent_searches_and_the_address_never_reaches_the_report(
     image: Path, host: Dict[str, Any], with_key: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     searched: List[str] = []
+    waited: List[float] = []
+    monkeypatch.setattr(osint.time, "sleep", waited.append)
     monkeypatch.setattr(osint, "reverse_image_search", lambda url: searched.append(url) or [{"url": "https://old.example/1"}])
     results, status = osint._run_reverse_search({"image_path": str(image), "reverse_search_consent": True})  # type: ignore[typeddict-item]
     assert searched == [DIRECT] and len(results) == 1 and status["status"] == "completed"
     assert osint._close_temporary_link(status)["link_removed"] is False
+    assert 0 < waited[0] <= temp_share.LIFETIME_S + 2  # the rest of the lifetime is waited out
     host["alive"] = False
     closed = osint._close_temporary_link(status)
     assert closed["link_removed"] is True and "tmpfiles" not in json.dumps(closed)
