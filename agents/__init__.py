@@ -32,7 +32,7 @@ from pydantic import BaseModel, ValidationError
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from config import TASK_TIERS, LLMRouter, Tier, get_router, get_settings
+from config import BUSY_RETRY_TASKS, TASK_TIERS, LLMRouter, Tier, get_router, get_settings
 
 if TYPE_CHECKING:
     from core.cache_manager import ForensicCacheManager
@@ -171,13 +171,16 @@ def invoke_structured(
     """
     active_router = router or get_router()
     tier = TASK_TIERS.get(model.__name__, tier)
+    retry_busy = model.__name__ in BUSY_RETRY_TASKS
     schema = json.dumps(model.model_json_schema(), ensure_ascii=False)
     full_prompt = (
         f"{prompt}\n\n"
         "Respond with exactly ONE JSON object and nothing else (no prose, no markdown). "
         f"It must validate against this JSON schema:\n{schema}"
     )
-    answer = active_router.invoke_with_fallback(full_prompt, image_path=image_path, tier=tier, json_mode=True)
+    answer = active_router.invoke_with_fallback(
+        full_prompt, image_path=image_path, tier=tier, json_mode=True, retry_busy=retry_busy
+    )
     try:
         return parse_model_json(model, answer)
     except (ValidationError, ValueError) as first_error:
@@ -188,7 +191,9 @@ def invoke_structured(
             f"Previous answer (truncated):\n{answer[:2000]}\n"
             "Return a corrected JSON object only."
         )
-        second_answer = active_router.invoke_with_fallback(retry_prompt, image_path=image_path, tier=tier, json_mode=True)
+        second_answer = active_router.invoke_with_fallback(
+            retry_prompt, image_path=image_path, tier=tier, json_mode=True, retry_busy=retry_busy
+        )
         try:
             return parse_model_json(model, second_answer)
         except (ValidationError, ValueError) as second_error:

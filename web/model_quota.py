@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -74,7 +75,7 @@ def _pool(
     hours, minutes = divmod(llm_usage.seconds_to_reset(provider) // 60, 60)
     return {
         "provider": provider, "name": name, "unit": unit, "models": models, "limit": limit, "percent": percent,
-        "exact": exact, "remaining": int(remaining) if remaining is not None else None, "reset": (hours, minutes),
+        "exact": exact, "open": False, "remaining": int(remaining) if remaining is not None else None, "reset": (hours, minutes),
         "level": "none" if percent is None else "good" if percent >= 50 else "warn" if percent >= 20 else "bad",
     }
 
@@ -87,11 +88,17 @@ def model_quotas(settings: Optional[Settings] = None) -> Dict[str, Any]:
 
     if s.use_gemini:
         usage = llm_usage.usage_today("gemini")
-        for row in _models(s, "gemini", [s.reasoning_model, s.vision_model, s.court_model], usage):
+        rows = _models(s, "gemini", [s.reasoning_model, s.vision_model, s.court_model], usage)
+        # Another server with this key may have spent a quota, so Google is asked about the rest.
+        unsure = [row["id"] for row in rows if not llm_usage.learned_quota("gemini", row["id"]).spent_today]
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            is_open = dict(zip(unsure, executor.map(lambda model: llm_usage.gemini_quota_open(model, s.gemini_api_key), unsure)))
+        for row in rows:
             learned = llm_usage.learned_quota("gemini", row["id"])
             limit = s.gemini_daily_limits.get(row["id"]) or learned.day_limit
             remaining = 0 if learned.spent_today else limit - row["answered"] if limit else None
             pools.append(_pool("gemini", row["id"].replace("-", " ").title(), "requests", [row], remaining, limit, learned.spent_today))
+            pools[-1]["open"] = bool(is_open.get(row["id"]))
     else:
         missing.append("Google Gemini")
 

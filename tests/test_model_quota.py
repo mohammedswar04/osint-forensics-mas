@@ -22,6 +22,8 @@ GEMINI_DAILY = RuntimeError(
     "description: Generate content requests per day limit exceeded on Free Tier."
 )
 
+REAL_CHECK = llm_usage.gemini_quota_open  # conftest replaces it in every test
+
 
 def _settings(**overrides: Any) -> config.Settings:
     values = dict(
@@ -135,3 +137,53 @@ def test_admin_page_shows_the_panel_without_keys(monkeypatch: pytest.MonkeyPatch
     client.set_cookie("lang", lang)
     page = client.get("/admin").get_data(as_text=True)
     assert title in page and "Cloudflare Workers AI" in page and "secret-" not in page
+
+
+@pytest.mark.parametrize(
+    ("status", "text", "expected"),
+    [
+        (429, str(GEMINI_DAILY), False),
+        (400, "Role 'quota-check' is not supported.", True),
+        (429, "limit: 15, requests per minute", None),
+        (400, "API key not valid", None),
+        (503, "UNAVAILABLE", None),
+    ],
+)
+def test_google_is_asked_once_an_hour_whether_the_quota_is_spent(
+    monkeypatch: pytest.MonkeyPatch, status: int, text: str, expected: Any
+) -> None:
+    sent: list[Any] = []
+
+    class Response:
+        status_code = status
+
+    Response.text = text
+
+    def post(url: str, **kwargs: Any) -> Response:
+        sent.append((url, kwargs["headers"]))
+        return Response()
+
+    monkeypatch.setattr(llm_usage.requests, "post", post)
+    monkeypatch.setattr(llm_usage, "GEMINI_CHECK_GAP_S", 0.0)
+    assert [REAL_CHECK("strong", "key") for _ in range(2)] == [expected] * 2
+    assert len(sent) == (3 if expected else 1) and "key" not in sent[0][0]
+    assert llm_usage.learned_quota("gemini", "strong") == (llm_usage.Quota(20, True) if expected is False else llm_usage.Quota())
+
+
+def test_one_request_let_through_does_not_hide_a_spent_quota(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = [True, False]
+    monkeypatch.setattr(llm_usage, "_gemini_check", lambda model, api_key: answers.pop(0))
+    monkeypatch.setattr(llm_usage, "GEMINI_CHECK_GAP_S", 0.0)
+    assert REAL_CHECK("strong", "key") is False
+
+
+def test_a_quota_spent_on_another_server_shows_as_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    def check(model: str, api_key: str) -> bool:
+        if model == "strong":
+            llm_usage._remember_spent("gemini", model, str(GEMINI_DAILY))
+        return model != "strong"
+
+    monkeypatch.setattr(llm_usage, "gemini_quota_open", check)
+    lite, strong = _pools(gemini_daily_limits={"lite": 10, "strong": 20})[:2]
+    assert (strong["remaining"], strong["exact"], strong["open"]) == (0, True, False)
+    assert (lite["remaining"], lite["exact"], lite["open"]) == (10, False, True)

@@ -152,3 +152,57 @@ def test_every_task_goes_to_its_assigned_tier() -> None:
 
 def test_default_temperature_is_zero() -> None:
     assert config.DEFAULT_TEMPERATURE == 0.0
+
+
+class FlakyModel(FakeModel):
+    """Raises the given errors in turn, then answers."""
+
+    def __init__(self, name: str, log: List[str], errors: List[str]) -> None:
+        super().__init__(name, log)
+        self.errors = errors
+
+    def invoke(self, messages: Any, **_: Any) -> AIMessage:
+        self.log.append(self.name)
+        if self.errors:
+            raise RuntimeError(self.errors.pop(0))
+        return AIMessage(content=f"answer from {self.name}")
+
+
+@pytest.mark.parametrize(
+    ("errors", "retry_busy", "asked", "waits"),
+    [
+        (["503 UNAVAILABLE"], True, ["gemini", "gemini"], 1),
+        (["503 UNAVAILABLE", "503 UNAVAILABLE"], True, ["gemini", "gemini", "cloudflare"], 1),
+        (["429 RESOURCE_EXHAUSTED requests per day"], True, ["gemini", "cloudflare"], 0),
+        (["503 UNAVAILABLE"], False, ["gemini", "cloudflare"], 0),
+    ],
+)
+def test_a_busy_first_model_is_asked_once_more_only_on_request(
+    monkeypatch: pytest.MonkeyPatch, errors: List[str], retry_busy: bool, asked: List[str], waits: int
+) -> None:
+    log: List[str] = []
+    slept: List[float] = []
+    router = LLMRouter(_settings(cloudflare_api_token="c", cloudflare_account_id="a"))
+    gemini = FlakyModel("gemini", log, list(errors))
+    monkeypatch.setattr(router, "_gemini", lambda model: gemini)
+    monkeypatch.setattr(router, "_cloudflare", lambda model, timeout_s=None: FlakyModel("cloudflare", log, []))
+    monkeypatch.setattr(config.time, "sleep", slept.append)
+    assert router.invoke_with_fallback("q", tier="light", retry_busy=retry_busy) == f"answer from {asked[-1]}"
+    assert log == asked and slept == [config.BUSY_RETRY_DELAY_S] * waits
+
+
+def test_only_the_story_check_asks_for_the_busy_retry() -> None:
+    from agents import invoke_structured
+    from agents.osint_agent import SearchPlan, StoryCheck
+
+    seen: List[bool] = []
+
+    class Router:
+        def invoke_with_fallback(self, prompt: str, *, retry_busy: bool, **_: Any) -> str:
+            seen.append(retry_busy)
+            raise config.LLMUnavailableError("stop")
+
+    for task in (StoryCheck, SearchPlan):
+        with pytest.raises(config.LLMUnavailableError):
+            invoke_structured("q", task, router=Router())  # type: ignore[arg-type]
+    assert seen == [True, False]

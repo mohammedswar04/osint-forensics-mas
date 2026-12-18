@@ -265,6 +265,9 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
 - The search plan and same-story checks moved from Cloudflare Gemma 4 26B to Gemini later on
   2026-12-18 (owner's decision): Gemma took 25-90 s a call and was about half of a 4-minute OSINT
   step. It is now their fallback after `gpt-oss-120b`, with a 45 s timeout; for vision it keeps 90 s.
+- The story check of image copies (`StoryCheck`) asks Gemini a second time after 5 s when it is
+  overloaded (HTTP 503; owner's decision, same day), because `gpt-oss-120b` labels the same copies
+  differently. Other failures, such as a spent quota, go to the next model at once.
 - Web searches try the engines that answer first (same day): Yahoo for text, Bing for news and
   images; DuckDuckGo, Brave and Mojeek refuse the codespace and are fallbacks.
 - The owner wanted DeepSeek V4.1 Flash for the reasoning tasks; Cloudflare's free plan refuses
@@ -301,7 +304,10 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
   model's tasks and what is left today: OpenRouter's figure comes from its API; Cloudflare's is
   10,000 neurons minus those reported per answer; Gemini reveals its limit only when it runs out
   (20 a day for `gemini-3.5-flash`), so the limit comes from `GEMINI_DAILY_LIMITS` or the first
-  refusal. The last two count this server's calls only (`chroma_storage/llm_usage.sqlite3`).
+  refusal. The last two count this server's calls only (`chroma_storage/llm_usage.sqlite3`), so they
+  are shown as "at most"; the page also asks Google, at most once an hour, whether the quota is
+  spent, with a request that has an invalid role (429 spent, 400 not spent, no answer generated).
+  A spent quota lets a request through now and then, so "not spent" takes three checks.
   `ADMIN_CODE` locks it; without it only localhost gets in. `APP_ACCESS_CODE` locks live analysis here too; saved cases stay open.
 - `benchmark_runner.py`: runs the benchmark cases with and without the red team (and
   without situation analysis), and produces the confusion matrix, per-class

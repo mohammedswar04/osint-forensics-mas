@@ -25,6 +25,7 @@ import logging
 import mimetypes
 import os
 import re
+import time
 from dataclasses import dataclass, field
 from functools import lru_cache
 from io import BytesIO
@@ -104,6 +105,12 @@ TASK_TIERS: dict[str, Tier] = {
     "RedTeamOutput": "reasoning",  # another model than the one that wrote the claims and the report
     "ReportText": "court",  # the user reads it, so the best Arabic writer comes first
 }
+
+# Tasks that ask their first model once more when it is overloaded (HTTP 503) before moving on.
+# The two models label the same image copies differently (2026-12-18: Gemini called 5-6 of 8 the
+# same story, gpt-oss-120b 0-2), so the answer should depend less on who happens to be busy.
+BUSY_RETRY_TASKS = frozenset({"StoryCheck"})
+BUSY_RETRY_DELAY_S = 5.0
 
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", flags=re.DOTALL | re.IGNORECASE)
 
@@ -419,12 +426,20 @@ class LLMRouter:
         return {}
 
     def invoke_with_fallback(
-        self, prompt: str, image_path: Optional[Path] = None, *, tier: Tier = "default", json_mode: bool = False
+        self,
+        prompt: str,
+        image_path: Optional[Path] = None,
+        *,
+        tier: Tier = "default",
+        json_mode: bool = False,
+        retry_busy: bool = False,
     ) -> str:
         """Run ``prompt`` (with an optional image) and return the model's text.
 
         ``tier`` picks the order of the backends for text calls (see the module docstring).
         ``json_mode=True`` asks backends that support it for a JSON-only answer.
+        ``retry_busy=True`` asks the first backend a second time, after a short wait, when it is
+        overloaded (HTTP 503); other failures, such as a spent quota, move on at once.
 
         Backends are tried in order. Any exception
         (API error, quota, rate limit, timeout, empty answer) is logged as a warning and the
@@ -456,6 +471,9 @@ class LLMRouter:
                 return text
             except Exception as exc:
                 llm_usage.record_failure(label, exc)
+                retry_now = retry_busy and position == 0 and llm_usage.error_code(exc) == "busy"
+                if retry_now:
+                    chain.insert(1, chain[0])  # the loop reaches it next
                 next_label = chain[position + 1][0] if position + 1 < len(chain) else "nothing"
                 logger.warning(
                     "Model %s failed (%s: %s); trying %s",
@@ -465,6 +483,8 @@ class LLMRouter:
                     next_label,
                 )
                 failures.append(f"{label}: {type(exc).__name__}: {str(exc)[:300]}")
+                if retry_now:
+                    time.sleep(BUSY_RETRY_DELAY_S)
 
         raise LLMUnavailableError("All LLM backends failed: " + " | ".join(failures))
 

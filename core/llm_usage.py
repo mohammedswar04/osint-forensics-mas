@@ -6,9 +6,11 @@ what each provider actually reveals (checked 2026-12-18):
 - OpenRouter reports the account's free requests of the day through its API.
 - Cloudflare reports the neurons of each answer; they are summed here against the daily 10,000.
 - Gemini reports nothing until a quota runs out; its refusal then names the daily limit. The
-  limit is remembered, and the requests of the day are counted here.
+  limit is remembered, and the requests of the day are counted here. The dashboard also asks
+  Google whether the quota is spent (:func:`gemini_quota_open`), because another server with
+  the same key may have spent it.
 
-Counts made here cover this server only: a key also used elsewhere has less left than shown.
+Counts made here cover this server only, so they are an upper bound of what is left.
 Only counts and short error codes are stored, never prompts, answers or keys. Recording never
 raises, so a storage problem cannot break an analysis.
 """
@@ -35,6 +37,11 @@ DB_PATH: Path = Path(__file__).resolve().parents[1] / "chroma_storage" / "llm_us
 CLOUDFLARE_DAILY_NEURONS = 10_000
 OPENROUTER_CACHE_S = 60.0
 OPENROUTER_TIMEOUT_S = 4.0
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+GEMINI_CHECK_CACHE_S = 3600.0
+GEMINI_CHECKS = 3
+GEMINI_CHECK_GAP_S = 2.0
+GEMINI_CHECK_TIMEOUT_S = 4.0
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS calls (
@@ -121,6 +128,19 @@ def _add(provider: str, model: str, state: str, *, answered: int = 0, failed: in
         )
 
 
+def _remember_spent(provider: str, model: str, message: str) -> None:
+    """Store that today's quota is spent, and the daily limit a Gemini refusal names."""
+    found = _LIMIT_RE.search(message) if provider == "gemini" else None
+    # Gemini's quotas are per model; the other providers share one among their models.
+    owner = model if provider == "gemini" else ""
+    with closing(_connect()) as db, db:
+        db.execute(
+            "INSERT INTO quotas VALUES (?, ?, ?, ?) ON CONFLICT (provider, model) DO UPDATE SET "
+            "day_limit = COALESCE(excluded.day_limit, day_limit), spent_day = excluded.spent_day",
+            (provider, owner, int(found.group(1)) if found else None, quota_day(provider)),
+        )
+
+
 def record_answer(label: str, response: Any) -> None:
     """Count an answered call; ``label`` is the router's ``provider:model``."""
     try:
@@ -141,17 +161,8 @@ def record_failure(label: str, exc: BaseException) -> None:
         model = model.split("|")[0]
         code = error_code(exc)
         _add(provider, model, code, failed=1)
-        if code != "daily_limit":
-            return
-        found = _LIMIT_RE.search(str(exc)) if provider == "gemini" else None
-        # Gemini's quotas are per model; the other providers share one among their models.
-        owner = model if provider == "gemini" else ""
-        with closing(_connect()) as db, db:
-            db.execute(
-                "INSERT INTO quotas VALUES (?, ?, ?, ?) ON CONFLICT (provider, model) DO UPDATE SET "
-                "day_limit = COALESCE(excluded.day_limit, day_limit), spent_day = excluded.spent_day",
-                (provider, owner, int(found.group(1)) if found else None, quota_day(provider)),
-            )
+        if code == "daily_limit":
+            _remember_spent(provider, model, str(exc))
     except Exception as error:
         logger.warning("Model failure not recorded: %s", type(error).__name__)
 
@@ -183,6 +194,52 @@ def learned_quota(provider: str, model: str = "") -> Quota:
         logger.warning("Model quota not readable: %s", exc)
         row = None
     return Quota(row[0], row[1] == quota_day(provider)) if row else Quota()
+
+
+_gemini_lock = threading.Lock()
+_gemini_checks: dict[str, tuple[float, Optional[bool]]] = {}
+
+
+def gemini_quota_open(model: str, api_key: str) -> Optional[bool]:
+    """Ask Google whether today's quota of ``model`` is spent: True open, False spent, None unknown.
+
+    The request names a role that does not exist, so no answer is generated: HTTP 429 when the
+    quota is spent, HTTP 400 when it is not. A spent quota lets a request through now and then
+    (seen on 2026-12-18 from two machines with one key), so a single refusal settles it but "open"
+    takes several checks. Whether a 400 counts against the quota is not documented, so the result
+    is kept for an hour.
+    """
+    with _gemini_lock:
+        read_at, value = _gemini_checks.get(model, (0.0, None))
+    if read_at and time.monotonic() - read_at < GEMINI_CHECK_CACHE_S:
+        return value
+    for attempt in range(GEMINI_CHECKS):
+        if attempt:
+            time.sleep(GEMINI_CHECK_GAP_S)
+        value = _gemini_check(model, api_key)
+        if value is not True:
+            break
+    with _gemini_lock:
+        _gemini_checks[model] = (time.monotonic(), value)
+    return value
+
+
+def _gemini_check(model: str, api_key: str) -> Optional[bool]:
+    try:
+        response = requests.post(
+            GEMINI_URL.format(model=model),
+            headers={"x-goog-api-key": api_key},
+            json={"contents": [{"role": "quota-check", "parts": [{"text": "x"}]}]},
+            timeout=GEMINI_CHECK_TIMEOUT_S,
+        )
+        if response.status_code == 400 and "role" in response.text.lower():
+            return True
+        if response.status_code == 429 and _DAILY_RE.search(response.text):
+            _remember_spent("gemini", model, response.text)
+            return False
+    except (requests.RequestException, sqlite3.Error) as exc:
+        logger.warning("Gemini quota not checked: %s", type(exc).__name__)
+    return None
 
 
 _openrouter_lock = threading.Lock()

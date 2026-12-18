@@ -10,12 +10,12 @@
     <article class="quota" data-level="{{ pool.level }}">
       <header>
         <h3>{{ pool.name }}</h3>
-        {% if pool.percent is not none %}<p class="quota-left"><b><bdi dir="ltr">{{ pool.percent }}%</bdi></b> {{ t("متبقٍ", "left") }}</p>
+        {% if pool.percent is not none %}<p class="quota-left">{% if not pool.exact %}{{ t("حتى", "up to") }} {% endif %}<b><bdi dir="ltr">{{ pool.percent }}%</bdi></b> {{ t("متبقٍ", "left") }}</p>
         {% else %}<p class="quota-left">{{ t("المتبقي غير معروف", "remaining unknown") }}</p>{% endif %}
       </header>
       {% if pool.percent is not none %}<div class="bar" aria-hidden="true"><span class="bar-fill" style="--w: {{ pool.percent }}%"></span></div>{% endif %}
       <p class="quota-facts">
-        {% if pool.percent is not none %}<span>{{ t("بقي", "Left:") }} <bdi>{{ "{:,}".format(pool.remaining) }}</bdi> {{ t("من", "of") }} <bdi>{{ "{:,}".format(pool.limit) }}</bdi> {{ t("نيورون", "neurons") if pool.unit == "neurons" else t("طلب", "requests") }}</span>{% endif %}
+        {% if pool.percent is not none %}<span>{{ t("بقي", "Left:") if pool.exact else t("بقي على الأكثر", "Left, at most:") }} <bdi>{{ "{:,}".format(pool.remaining) }}</bdi> {{ t("من", "of") }} <bdi>{{ "{:,}".format(pool.limit) }}</bdi> {{ t("نيورون", "neurons") if pool.unit == "neurons" else t("طلب", "requests") }}</span>{% endif %}
         <span>{{ t("تتجدد الحصة بعد", "Resets in") }} <bdi>{{ pool.reset[0] }}</bdi> {{ t("س", "h") }} <bdi>{{ pool.reset[1] }}</bdi> {{ t("د", "min") }}</span>
       </p>
       <ul class="quota-models">
@@ -29,10 +29,11 @@
         {% endfor %}
       </ul>
       <p class="quota-note">
+      {% if pool.open %}{{ t("سُئلت Google ثلاث مرات خلال آخر ساعة ولم ترفض، فالحصة لم تنفد على الأرجح.", "Google was asked three times within the last hour and did not refuse, so the quota is probably not spent.") }} {% endif %}
       {% if pool.percent is none and pool.provider == "gemini" %}{{ t("لا تعلن Google الحد اليومي لهذا النموذج. انقله من صفحة AI Studio إلى المتغير", "Google does not publish this model's daily limit. Copy it from AI Studio into") }} <code dir="ltr">GEMINI_DAILY_LIMITS</code>{{ t("، أو يُعرف تلقائياً عند أول نفاد.", ", or it is learned the first time it runs out.") }}
       {% elif pool.percent is none %}{{ t("تعذّر سؤال المزوّد الآن.", "The provider could not be asked just now.") }}
       {% elif pool.exact %}{{ t("رقم من المزوّد نفسه.", "Reported by the provider.") }}
-      {% else %}{{ t("محسوب من طلبات هذا الخادم فقط؛ إن استُخدم المفتاح في مكان آخر فالمتبقي أقل.", "Counted from this server's calls only; if the key is used elsewhere, less is left.") }}{% endif %}
+      {% else %}{{ t("العدد محسوب من طلبات هذا الخادم فقط؛ إن استُخدم المفتاح في مكان آخر فالمتبقي أقل.", "The number is counted from this server's calls only; if the key is used elsewhere, less is left.") }}{% endif %}
       </p>
     </article>
     {% endfor %}

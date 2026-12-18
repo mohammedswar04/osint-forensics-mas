@@ -407,6 +407,9 @@ invoke_with_fallback(prompt, image_path=None, tier="default")
    └─ image_path ─► Gemini flash-lite ─► Cloudflare Gemma 4 26B ─► OpenRouter vision models
 ```
 
+When Gemini is overloaded (HTTP 503), the story check of image copies asks it once more after 5 s
+before falling back (`BUSY_RETRY_TASKS`).
+
 `TASK_TIERS` in `config.py` maps each task (its Pydantic answer model) to a tier; added
 2026-12-18 at the owner's request, so that the tasks use separate free quotas:
 

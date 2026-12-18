@@ -28,11 +28,13 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 @pytest.fixture(autouse=True)
 def _isolated_llm_usage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Tests neither write to the owner's usage counts nor ask OpenRouter for its quota."""
+    """Tests neither write to the owner's usage counts nor ask a provider for its quota."""
     from core import llm_usage
 
     monkeypatch.setattr(llm_usage, "DB_PATH", tmp_path / "usage" / "llm_usage.sqlite3")
     monkeypatch.setattr(llm_usage, "openrouter_free_requests", lambda base_url, api_key: None)
+    monkeypatch.setattr(llm_usage, "_gemini_checks", {})
+    monkeypatch.setattr(llm_usage, "gemini_quota_open", lambda model, api_key: None)
 
 
 @pytest.fixture
