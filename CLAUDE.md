@@ -294,6 +294,11 @@ LLM; if it still cannot be determined, it stays unknown instead of being guessed
   Two themes behind a toggle (night newsroom / bold light editorial), page colour per
   page and per verdict, GSAP + ScrollTrigger for scroll motion and page transitions,
   Anime.js for small loops. Libraries and fonts load from CDNs (needs internet).
+  Headings use Thmanyah Serif Display with Thmanyah's written permission (2026-12-19): site UI and
+  live demo only, WOFF2 conversion allowed, never in the public repository nor as a download. The
+  files are git-ignored (`web/static/fonts/thmanyah/`), copied to a new codespace by hand with
+  `gh codespace cp`, and served only to the site's own pages (`fonts_only_for_our_pages`). The PDF
+  keeps Amiri and Cairo: the permission does not mention reports.
   Arabic headlines are split by word only, never by letter (letters must stay joined).
   Motion is on by default even when the system asks for reduced motion (owner's
   decision, 2026-12-14); the footer button turns it off per browser.

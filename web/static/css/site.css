@@ -5,8 +5,9 @@
 
 @property --accent { syntax: "<color>"; inherits: true; initial-value: #7b93ff; }
 
-/* Headings use Thmanyah Serif Display ("خط ثمانية للعناوين"). Its files are local only (licence:
-   no hosting), so where they are missing the headings fall back to Reem Kufi. The swash letters
+/* Headings use Thmanyah Serif Display ("خط ثمانية للعناوين"). Used with
+   Thmanyah's permission (2026-12-19) on this site only: the files never enter the public
+   repository, and where they are missing the headings fall back to Reem Kufi. The swash letters
    (swsh) stay off: the guide allows them only sparingly, never in two neighbouring words. */
 @font-face {
   font-family: "Thmanyah Serif Display";

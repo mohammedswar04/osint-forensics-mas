@@ -21,6 +21,6 @@ temp/
 .DS_Store
 Thumbs.db
 
-# Thmanyah font files: their license forbids hosting or redistributing them, so they stay on
-# the owner's machine only. The CSS falls back to Reem Kufi where they are missing.
+# Thmanyah font files: the permission covers showing this site, not redistributing the files, so
+# they never enter this public repository. The CSS falls back to Reem Kufi where they are missing.
 web/static/fonts/thmanyah/

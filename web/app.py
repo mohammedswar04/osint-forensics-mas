@@ -49,6 +49,9 @@ IMAGE_ROLES: Dict[str, str] = {
 }
 # Page colour in the light theme; the result page takes its verdict's colour instead.
 PAGE_TONES = {"home": "cobalt", "investigate": "signal", "method": "lime", "running": "signal"}
+# Thmanyah's permission (2026-12-19) covers showing the site, not offering its font files for
+# download, so fonts are served to this site's own pages only.
+FONT_SUFFIXES = (".woff2", ".woff", ".ttf", ".otf")
 VERDICT_TONES = {
     "Authentic": "authentic",
     "Out-of-Context": "context",
@@ -96,6 +99,35 @@ def _same_origin() -> bool:
     """State-changing admin requests must come from this site's own pages."""
     origin = request.headers.get("Origin") or request.headers.get("Referer") or ""
     return not origin or urlparse(origin).netloc in _site_hosts()
+
+
+def _is_font_request() -> bool:
+    return request.endpoint == "static" and str((request.view_args or {}).get("filename", "")).lower().endswith(FONT_SUFFIXES)
+
+
+@app.before_request
+def fonts_only_for_our_pages() -> None:
+    """Refuse a font opened by its address or asked for by another site.
+
+    This stops casual downloads only: a browser has to receive a font to draw with it.
+    """
+    if not _is_font_request():
+        return
+    purpose = request.headers.get("Sec-Fetch-Dest")
+    if purpose is not None:
+        allowed = purpose == "font" and request.headers.get("Sec-Fetch-Site") == "same-origin"
+    else:  # older browsers do not send these headers
+        allowed = urlparse(request.headers.get("Referer") or "").netloc in _site_hosts()
+    if not allowed:
+        abort(403)
+
+
+@app.after_request
+def keep_fonts_out_of_shared_caches(response: Any) -> Any:
+    if _is_font_request():
+        response.headers["Cache-Control"] = "private, max-age=86400"
+        response.headers["Vary"] = "Sec-Fetch-Dest, Sec-Fetch-Site, Referer"
+    return response
 
 
 @app.template_filter("safe_url")
