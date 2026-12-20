@@ -49,6 +49,9 @@ Claude-OSINT/
 ├── .devcontainer/           # GitHub Codespaces: Dockerfile, devcontainer.json, setup.sh, start.sh,
 │                            #   codespace.ps1 (start/stop the codespace, keep the link public)
 ├── config.py                # LLMRouter: Gemini -> OpenRouter fallback, all settings
+├── launcher/                # Windows control panel (PowerShell + WPF, no dependencies): start, stop and open
+│                            #   the site here and on the codespace; install_shortcut.ps1 puts it on the desktop.
+│                            #   Its .ps1 files stay UTF-8 with BOM (PowerShell 5.1 needs it for Arabic)
 ├── web/                     # Flask UI: app.py (routes), jobs.py (background runs),
 │                            #   templates/ (Jinja2, RTL), static/ (site.css, GSAP + Anime.js motion)
 ├── core/

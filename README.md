@@ -23,7 +23,13 @@ A multi-agent system (graduation thesis) that verifies the provenance of a news 
 **الأسرار:** تُضاف مرة واحدة من github.com/settings/codespaces ← Codespaces secrets، وتُتاح لهذا المستودع:
 `GEMINI_API_KEY` و`OPENROUTER_API_KEY` و`APP_ACCESS_CODE`.
 
-**الطريقة الأسهل على ويندوز** (من مجلد المشروع في PowerShell):
+**لوحة التحكم على ويندوز:** نافذة صغيرة تشغّل الموقع وتطفئه وتفتحه، على جهازك وعلى الـ Codespace. ثبّت اختصارها على سطح المكتب مرة واحدة:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File launcher\install_shortcut.ps1
+```
+
+**من سطر الأوامر** (من مجلد المشروع في PowerShell):
 
 ```powershell
 .\.devcontainer\codespace.ps1 start    # تشغيل + انتظار التطبيق + جعل الرابط عاماً

@@ -25,6 +25,7 @@ function Get-Health {
 switch ($Action) {
     "stop" {
         & $gh codespace stop -c $Codespace
+        if ($LASTEXITCODE -ne 0) { throw "gh could not stop the codespace." }
         Write-Host "Stopped $Codespace."
     }
     "status" {
@@ -42,11 +43,13 @@ switch ($Action) {
     "start" {
         Write-Host "Starting $Codespace (the app launches itself; this takes 1-4 minutes)..."
         & $gh codespace ssh -c $Codespace -- true | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "gh could not start the codespace." }
         & $gh codespace ports visibility 8501:public -c $Codespace | Out-Null
         for ($i = 0; $i -lt 60; $i++) {
             if ((Get-Health) -eq 200) { Write-Host "Ready: $url"; return }
             Start-Sleep -Seconds 5
         }
         Write-Warning "The app did not answer yet. Check with: .\.devcontainer\codespace.ps1 status"
+        exit 1
     }
 }
